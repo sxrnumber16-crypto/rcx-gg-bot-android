@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.ClearAll
@@ -129,7 +128,7 @@ fun DashboardScreen(notify: (String) -> Unit) {
                     val animated by animateFloatAsState(frac, tween(600), label = "targetProgress")
                     LinearProgressIndicator(
                         progress = { animated },
-                        modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(5.dp)),
+                        modifier = Modifier.fillMaxWidth().height(9.dp).clip(RcxRadius.extraSmall),
                         color = RcxAmber, trackColor = RcxSurfaceHi
                     )
                     Spacer(Modifier.height(6.dp))
@@ -191,7 +190,7 @@ fun DashboardScreen(notify: (String) -> Unit) {
                     val animated by animateFloatAsState(frac, tween(500), label = "dashCreateProgress")
                     LinearProgressIndicator(
                         progress = { animated },
-                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RcxRadius.extraSmall),
                         color = RcxMagenta, trackColor = RcxSurfaceHi
                     )
                     if (stats.createStage.isNotBlank()) {
@@ -237,7 +236,7 @@ fun DashboardScreen(notify: (String) -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RcxRadius.medium)
                 .background(RcxSurface)
                 .padding(10.dp)
         ) {
@@ -255,7 +254,7 @@ fun DashboardScreen(notify: (String) -> Unit) {
                                 Modifier
                                     .padding(top = 5.dp)
                                     .width(6.dp).height(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
+                                    .clip(RcxRadius.extraSmall)
                                     .background(levelColor(row.level))
                             )
                             Spacer(Modifier.width(8.dp))

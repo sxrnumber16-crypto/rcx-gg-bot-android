@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,15 +42,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Standard vertical rhythm used on every screen: 16dp page padding,
- *  14dp between cards, 10dp inside groups. No ad-hoc spacing elsewhere. */
+/** Standard spacing scale (8dp grid, v2.1) — the only spacing values screens
+ *  may use. Legacy names kept: [page] screen padding, [cardGap] between cards,
+ *  [inner] inside groups. */
 object RcxSpacing {
+    val xs = 4.dp
+    val s = 8.dp
+    val inner = 8.dp
+    val m = 16.dp
     val page = 16.dp
-    val cardGap = 14.dp
-    val inner = 10.dp
+    val cardGap = 16.dp
+    val l = 24.dp
+    val section = 28.dp
+    val xl = 32.dp
 }
 
-/** Gradient card with a subtle neon edge — the base surface of the whole UI. */
+/** Flat card with a defined edge — the base surface of the whole UI.
+ *  v2.1: border-based surface treatment (no glow shadow); separation comes
+ *  from the card tone + a 1dp border tinted by the accent. */
 @Composable
 fun NeonCard(
     modifier: Modifier = Modifier,
@@ -58,11 +68,10 @@ fun NeonCard(
 ) {
     Box(
         modifier = modifier
-            .shadow(10.dp, RoundedCornerShape(18.dp), ambientColor = accent.copy(alpha = 0.25f), spotColor = accent.copy(alpha = 0.25f))
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RcxRadius.card)
             .background(RcxCardBrush)
-            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(18.dp))
-            .padding(16.dp)
+            .border(1.dp, accent.copy(alpha = 0.22f), RcxRadius.card)
+            .padding(RcxSpacing.m)
     ) { content() }
 }
 
@@ -162,10 +171,10 @@ fun StatusChip(status: String) {
     }
     Row(
         Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(RcxRadius.pill)
             .background(color.copy(alpha = 0.14f))
-            .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(50))
-            .padding(horizontal = 9.dp, vertical = 3.dp),
+            .border(1.dp, color.copy(alpha = 0.55f), RcxRadius.pill)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(6.dp).clip(CircleShape).background(color))
@@ -195,28 +204,28 @@ fun NeonButton(
     val scale by animateFloatAsState(if (pressed) 0.96f else 1f, tween(120), label = "btnScale")
     val brush = when {
         !enabled -> Brush_off
-        danger -> androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(0xFFFF5470), Color(0xFFFF3DF2)))
+        danger -> androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(RcxRed, RcxMagenta))
         else -> RcxAccentBrush
     }
     Box(
         modifier = modifier
             .scale(scale)
             .height(52.dp)
-            .shadow(if (pressed) 2.dp else 12.dp, RoundedCornerShape(14.dp), spotColor = RcxCyan.copy(alpha = 0.5f))
-            .clip(RoundedCornerShape(14.dp))
+            .shadow(if (pressed) 2.dp else 8.dp, RcxRadius.button, spotColor = RcxCyan.copy(alpha = 0.35f))
+            .clip(RcxRadius.button)
             .background(brush)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, tint = Color(0xFF04121A), modifier = Modifier.size(19.dp))
+                Icon(icon, contentDescription = null, tint = RcxOnAccent, modifier = Modifier.size(19.dp))
                 Spacer(Modifier.width(8.dp))
             }
             Text(
                 text,
                 style = MaterialTheme.typography.labelLarge,
-                color = Color(0xFF04121A),
+                color = RcxOnAccent,
                 fontWeight = FontWeight.ExtraBold
             )
         }
@@ -224,7 +233,7 @@ fun NeonButton(
 }
 
 private val Brush_off = androidx.compose.ui.graphics.Brush.horizontalGradient(
-    listOf(Color(0xFF22314F), Color(0xFF22314F))
+    listOf(RcxSurfaceHi, RcxSurfaceHi)
 )
 
 /** Dark neon text field used by every form in the app. */
@@ -252,7 +261,7 @@ fun NeonField(
         keyboardOptions = keyboardOptions,
         visualTransformation = visualTransformation,
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = RcxRadius.field,
         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
             focusedContainerColor = RcxSurface,
             unfocusedContainerColor = RcxSurface,
@@ -279,9 +288,9 @@ fun NeonSegmented(
 ) {
     Row(
         modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RcxRadius.field)
             .background(RcxSurface)
-            .border(1.dp, RcxBorder, RoundedCornerShape(12.dp))
+            .border(1.dp, RcxBorder, RcxRadius.field)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -291,6 +300,7 @@ fun NeonSegmented(
             Box(
                 Modifier
                     .weight(1f)
+                    .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(RcxCyan.copy(alpha = bgAlpha * 0.9f))
                     .clickable { onSelect(opt) }
@@ -300,7 +310,7 @@ fun NeonSegmented(
                 Text(
                     opt,
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (isSel) Color(0xFF04121A) else RcxMuted,
+                    color = if (isSel) RcxOnAccent else RcxMuted,
                     fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.SemiBold
                 )
             }
@@ -324,10 +334,10 @@ fun GhostButton(
     Box(
         modifier = modifier
             .scale(scale)
-            .height(46.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(48.dp)
+            .clip(RcxRadius.field)
             .background(accent.copy(alpha = if (enabled) 0.08f else 0.03f))
-            .border(1.dp, accent.copy(alpha = if (enabled) 0.6f else 0.25f), RoundedCornerShape(12.dp))
+            .border(1.dp, accent.copy(alpha = if (enabled) 0.6f else 0.25f), RcxRadius.field)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center
     ) {
@@ -363,7 +373,7 @@ fun NeonSwitchRow(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = androidx.compose.material3.SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF04121A),
+                checkedThumbColor = RcxOnAccent,
                 checkedTrackColor = accent,
                 checkedBorderColor = accent,
                 uncheckedThumbColor = RcxMuted,

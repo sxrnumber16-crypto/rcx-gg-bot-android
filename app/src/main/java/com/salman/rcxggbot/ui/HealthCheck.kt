@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
@@ -235,7 +234,7 @@ fun HealthCheckCard(
                     val animated by animateFloatAsState(frac, tween(500), label = "healthProgress")
                     LinearProgressIndicator(
                         progress = { animated },
-                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp)),
+                        modifier = Modifier.fillMaxWidth().height(7.dp).clip(RcxRadius.extraSmall),
                         color = if (passed == results.size) RcxEmerald else RcxAmber,
                         trackColor = RcxSurfaceHi
                     )

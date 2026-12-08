@@ -65,9 +65,8 @@ fun GuideScreen(onBack: () -> Unit) {
             Column {
                 Text(
                     "বাংলা গাইড",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = RcxText,
-                    fontWeight = FontWeight.Black
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = RcxText
                 )
                 Text("ধাপে ধাপে পুরো সেটআপ ও ব্যবহার", style = MaterialTheme.typography.bodySmall)
             }

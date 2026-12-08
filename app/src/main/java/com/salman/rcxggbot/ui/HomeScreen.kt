@@ -17,11 +17,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -72,15 +72,15 @@ private fun ModeCard(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RcxRadius.medium)
             .background(if (selected) accent.copy(alpha = 0.10f) else RcxSurface)
-            .border(1.5.dp, accent.copy(alpha = borderAlpha), RoundedCornerShape(16.dp))
+            .border(1.5.dp, accent.copy(alpha = borderAlpha), RcxRadius.medium)
             .clickable { onClick() }
-            .padding(14.dp),
+            .padding(RcxSpacing.m),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.16f)),
+            Modifier.size(42.dp).clip(RcxRadius.field).background(accent.copy(alpha = 0.16f)),
             contentAlignment = Alignment.Center
         ) { Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(23.dp)) }
         Spacer(Modifier.width(12.dp))
@@ -89,8 +89,8 @@ private fun ModeCard(
             Text(subtitle, style = MaterialTheme.typography.bodySmall)
         }
         Box(
-            Modifier.size(20.dp).clip(RoundedCornerShape(50))
-                .border(2.dp, accent, RoundedCornerShape(50))
+            Modifier.size(20.dp).clip(RcxRadius.pill)
+                .border(2.dp, accent, RcxRadius.pill)
                 .background(if (selected) accent else Color.Transparent)
         )
     }
@@ -105,11 +105,13 @@ private fun ProfileChip(
     val borderAlpha by animateFloatAsState(if (selected) 0.95f else 0.3f, tween(200), label = "profileBorder")
     Box(
         Modifier
-            .clip(RoundedCornerShape(50))
+            .heightIn(min = 48.dp)
+            .clip(RcxRadius.pill)
             .background(if (selected) RcxCyan.copy(alpha = 0.14f) else RcxSurface)
-            .border(1.5.dp, RcxCyan.copy(alpha = borderAlpha), RoundedCornerShape(50))
+            .border(1.5.dp, RcxCyan.copy(alpha = borderAlpha), RcxRadius.pill)
             .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 9.dp)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             name,
@@ -376,7 +378,7 @@ fun HomeScreen(
                     val animated by animateFloatAsState(frac, tween(500), label = "createProgress")
                     LinearProgressIndicator(
                         progress = { animated },
-                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RcxRadius.extraSmall),
                         color = RcxMagenta,
                         trackColor = RcxSurfaceHi
                     )

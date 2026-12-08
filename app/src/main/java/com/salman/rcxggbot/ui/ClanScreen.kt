@@ -145,7 +145,7 @@ fun ClanScreen(notify: (String) -> Unit) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     animatedGlory.toInt().toString(),
-                    style = MaterialTheme.typography.displaySmall.copy(fontSize = MaterialTheme.typography.displaySmall.fontSize * 1.5f),
+                    style = MaterialTheme.typography.displayMedium,
                     color = RcxText, fontWeight = FontWeight.Black
                 )
                 Text(

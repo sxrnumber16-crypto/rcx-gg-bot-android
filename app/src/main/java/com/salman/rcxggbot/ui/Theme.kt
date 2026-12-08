@@ -72,48 +72,88 @@ val RcxText = Color(0xFFE8F4FF)
 val RcxMuted = Color(0xFF8FA3C8)
 val RcxSlate = Color(0xFF5B6B8C)
 
+/** Text/icons drawn ON an accent fill (buttons, selected segments). */
+val RcxOnAccent = Color(0xFF04121A)
+
+// v2.1 redesign: the screen brush is flattened to near-solid tones — the dark
+// identity stays, the gradient-glow treatment goes. (Symbol kept: MainActivity
+// paints the root with it.)
 val RcxScreenBrush = Brush.verticalGradient(
-    colors = listOf(Color(0xFF070B16), RcxBg, RcxBgDeep)
+    colors = listOf(Color(0xFF060912), RcxBg, RcxBg)
 )
+// Card fill: two close surface tones (flat, border-defined — no glow shadow).
 val RcxCardBrush = Brush.linearGradient(
-    colors = listOf(Color(0xFF101A33), Color(0xFF0A1122))
+    colors = listOf(Color(0xFF0D1526), Color(0xFF0B1120))
 )
+
+/** Corner-radius tokens — the ONLY radii screens/components may use. */
+object RcxRadius {
+    val extraSmall = RoundedCornerShape(6.dp)
+    val small = RoundedCornerShape(10.dp)
+    val field = RoundedCornerShape(12.dp)
+    val button = RoundedCornerShape(14.dp)
+    val medium = RoundedCornerShape(16.dp)
+    val card = RoundedCornerShape(20.dp)
+    val extraLarge = RoundedCornerShape(28.dp)
+    val pill = RoundedCornerShape(percent = 50)
+}
 
 /** Accent gradient (theme-driven — buttons, highlights). */
 val RcxAccentBrush: Brush
     get() = Brush.horizontalGradient(colors = listOf(RcxCyan, RcxMagenta))
 
-// Bold display typography for headings/stats (gaming feel), clean body text.
+// Complete M3 type scale (v2.1): bold display type for headings/stats
+// (gaming feel), clean body text, monospace reserved for labels/data.
 private val RcxTypography = Typography(
+    displayMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black,
+        fontSize = 45.sp, lineHeight = 52.sp, letterSpacing = 0.5.sp
+    ),
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black,
-        fontSize = 30.sp, letterSpacing = 0.5.sp
+        fontSize = 30.sp, lineHeight = 38.sp, letterSpacing = 0.5.sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold,
+        fontSize = 26.sp, lineHeight = 34.sp, letterSpacing = 0.4.sp
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold,
-        fontSize = 21.sp, letterSpacing = 0.4.sp
+        fontSize = 21.sp, lineHeight = 28.sp, letterSpacing = 0.4.sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
-        fontSize = 18.sp, letterSpacing = 0.3.sp
+        fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = 0.3.sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
-        fontSize = 15.sp, letterSpacing = 0.3.sp
+        fontSize = 15.sp, lineHeight = 21.sp, letterSpacing = 0.3.sp
     ),
+    titleSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold,
+        fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.3.sp
+    ),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
     bodySmall = TextStyle(fontSize = 12.5.sp, lineHeight = 17.sp, color = RcxMuted),
-    labelLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 14.sp, letterSpacing = 0.6.sp),
+    labelLarge = TextStyle(
+        fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.6.sp
+    ),
+    labelMedium = TextStyle(
+        fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.6.sp
+    ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
-        fontSize = 10.5.sp, letterSpacing = 1.2.sp
+        fontSize = 10.5.sp, lineHeight = 14.sp, letterSpacing = 1.2.sp
     )
 )
 
 private val RcxShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp)
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp)
 )
 
 @Composable

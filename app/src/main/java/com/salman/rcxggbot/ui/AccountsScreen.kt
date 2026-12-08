@@ -4,7 +4,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
@@ -231,7 +230,7 @@ fun AccountsScreen(notify: (String) -> Unit) {
                         LinearProgressIndicator(
                             progress = { animated },
                             modifier = Modifier.fillMaxWidth().height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
+                                .clip(RcxRadius.extraSmall),
                             color = RcxCyan, trackColor = RcxSurfaceHi
                         )
                         Text(
@@ -480,7 +479,7 @@ private fun GeneratorCard(notify: (String) -> Unit) {
                 LinearProgressIndicator(
                     progress = { animated },
                     modifier = Modifier.fillMaxWidth().height(7.dp)
-                        .clip(RoundedCornerShape(4.dp)),
+                        .clip(RcxRadius.extraSmall),
                     color = RcxMagenta, trackColor = RcxSurfaceHi
                 )
                 Spacer(Modifier.height(6.dp))
@@ -604,7 +603,7 @@ private fun BulkAddDialog(notify: (String) -> Unit, onDismiss: () -> Unit) {
                     maxLines = 8,
                     enabled = !adding,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                    shape = RcxRadius.field,
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = RcxSurface,
                         unfocusedContainerColor = RcxSurface,

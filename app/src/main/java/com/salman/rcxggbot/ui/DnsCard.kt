@@ -17,10 +17,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
@@ -125,9 +125,9 @@ private fun DnsHostRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RcxRadius.field)
             .background(if (selected) RcxCyan.copy(alpha = 0.10f) else RcxSurface)
-            .border(1.5.dp, RcxCyan.copy(alpha = borderAlpha), RoundedCornerShape(12.dp))
+            .border(1.5.dp, RcxCyan.copy(alpha = borderAlpha), RcxRadius.field)
             .clickable { onSelect() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -159,9 +159,10 @@ private fun DnsHostRow(
         // changing the selection on the row around it.
         Row(
             Modifier
-                .clip(RoundedCornerShape(50))
+                .heightIn(min = 48.dp)
+                .clip(RcxRadius.pill)
                 .background(RcxCyan.copy(alpha = 0.10f))
-                .border(1.dp, RcxCyan.copy(alpha = 0.6f), RoundedCornerShape(50))
+                .border(1.dp, RcxCyan.copy(alpha = 0.6f), RcxRadius.pill)
                 .clickable { onCopy() }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -254,7 +255,7 @@ fun DnsReminderRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(11.dp))
+                Modifier.size(38.dp).clip(RcxRadius.field)
                     .background(accent.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -279,9 +280,10 @@ fun DnsReminderRow(
             if (host != null) {
                 Row(
                     Modifier
-                        .clip(RoundedCornerShape(50))
+                        .heightIn(min = 48.dp)
+                        .clip(RcxRadius.pill)
                         .background(RcxCyan.copy(alpha = 0.10f))
-                        .border(1.dp, RcxCyan.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .border(1.dp, RcxCyan.copy(alpha = 0.6f), RcxRadius.pill)
                         .clickable { copyDnsHostname(context, host, notify) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
