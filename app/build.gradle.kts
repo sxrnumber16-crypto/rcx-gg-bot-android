@@ -13,8 +13,8 @@ android {
         applicationId = "com.salman.rcxggbot"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.1"
 
         // Chaquopy ships per-ABI native libraries; keep the two ABIs that
         // cover effectively all real phones (and Salman's test devices).
