@@ -19,7 +19,7 @@ android {
         // Chaquopy ships per-ABI native libraries; keep the two ABIs that
         // cover effectively all real phones (and Salman's test devices).
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
