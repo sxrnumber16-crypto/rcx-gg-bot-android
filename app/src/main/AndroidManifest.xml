@@ -34,5 +34,18 @@
             android:name=".EngineService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Home-screen widget (v2 feature 18) -->
+        <receiver
+            android:name=".RcxWidgetProvider"
+            android:exported="false"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_rcx_info" />
+        </receiver>
     </application>
 </manifest>
