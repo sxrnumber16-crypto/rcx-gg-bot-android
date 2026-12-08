@@ -12,7 +12,7 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Owns the engine's JSON state files inside app-private storage.
- * The bundled copies in src/main/python/*.json are Chaquopy *source* assets;
+ * The bundled copies (the JSON files in the python source folder) are Chaquopy *source* assets;
  * the engine writes to the writable copies managed here (seeded on first run
  * from the same content, so a fresh install starts from the zip's state).
  */
@@ -70,7 +70,7 @@ object StateFiles {
         return null
     }
 
-    /** Export every state file (6 JSONs + teams/*.json) as one ZIP. */
+    /** Export every state file (6 JSONs + the teams folder JSONs) as one ZIP. */
     fun exportZip(context: Context, out: OutputStream): Result<Int> = runCatching {
         val dir = PythonBridge.stateDir(context)
         var count = 0
