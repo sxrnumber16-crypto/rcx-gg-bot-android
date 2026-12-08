@@ -139,6 +139,8 @@ fun HomeScreen(
     var region by rememberSaveable { mutableStateOf(settings.defaultRegion) }
     var guild by rememberSaveable { mutableStateOf(settings.defaultGuildId) }
     var guildError by remember { mutableStateOf<String?>(null) }
+    var botName by rememberSaveable { mutableStateOf(settings.botName) }
+    var botNameError by remember { mutableStateOf<String?>(null) }
     var gloryTarget by rememberSaveable {
         mutableStateOf(if (settings.lastGloryTarget > 0) settings.lastGloryTarget.toString() else "")
     }
@@ -240,6 +242,7 @@ fun HomeScreen(
                         mode = p.mode
                         region = p.region
                         guild = p.guildId
+                        botName = p.botName
                         gloryTarget = if (p.gloryTarget > 0) p.gloryTarget.toString() else ""
                         selectedProfile = p.name
                         notify("Profile applied: ${p.name}")
@@ -302,6 +305,18 @@ fun HomeScreen(
                     isError = guildError != null,
                     supportingText = guildError ?: "Empty = bots skip guild auto-join",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                NeonField(
+                    value = botName,
+                    onValueChange = { v ->
+                        botName = v.take(16)
+                        botNameError = null
+                    },
+                    label = "Bot name (optional)",
+                    isError = botNameError != null,
+                    supportingText = botNameError
+                        ?: "New bots will be named ${botName.trim().trim('_').ifEmpty { "RCX" }}_123456 — leave empty for the default: RCX_123456",
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -423,9 +438,19 @@ fun HomeScreen(
                         guildError = "Guild ID must be numbers only"
                         return@NeonButton
                     }
+                    val cleanBotName = botName.trim().trim('_')
+                    if (mode != "load" && cleanBotName.isNotEmpty() &&
+                        (cleanBotName.length > 10 ||
+                            !cleanBotName.all { it.isLetterOrDigit() || it == '_' })
+                    ) {
+                        botNameError = "Max 10 characters — letters, numbers and _ only"
+                        return@NeonButton
+                    }
+                    settings.botName = botName
                     EngineService.start(
                         context, mode, region, guild.trim(),
-                        gloryTarget.toIntOrNull() ?: 0
+                        gloryTarget.toIntOrNull() ?: 0,
+                        botName = botName.trim()
                     )
                     notify("Engine starting…")
                     goDashboard()
@@ -463,6 +488,7 @@ fun HomeScreen(
                     Text(
                         "Saves the current setup: mode ${mode.uppercase()} · region $region" +
                             (if (guild.isNotBlank()) " · guild $guild" else "") +
+                            (if (botName.isNotBlank()) " · bot name ${botName.trim()}" else "") +
                             (if (gloryTarget.isNotBlank()) " · target $gloryTarget" else ""),
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -485,7 +511,8 @@ fun HomeScreen(
                     }
                     val p = BotProfile(
                         name = n, mode = mode, region = region,
-                        guildId = guild.trim(), gloryTarget = gloryTarget.toIntOrNull() ?: 0
+                        guildId = guild.trim(), gloryTarget = gloryTarget.toIntOrNull() ?: 0,
+                        botName = botName.trim()
                     )
                     profiles = profiles.filter { it.name != n } + p
                     settings.saveProfiles(profiles)

@@ -373,6 +373,7 @@ private fun GeneratorCard(notify: (String) -> Unit) {
 
     var count by remember { mutableStateOf("4") }
     var region by remember { mutableStateOf(settings.defaultRegion) }
+    var botName by remember { mutableStateOf(settings.botName) }
     var active by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(0) }
     var total by remember { mutableStateOf(0) }
@@ -446,6 +447,15 @@ private fun GeneratorCard(notify: (String) -> Unit) {
             Text("Region", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.height(6.dp))
             NeonSegmented(listOf("BD", "IND"), region, { region = it }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            NeonField(
+                value = botName,
+                onValueChange = { v -> botName = v.take(16); genError = null },
+                label = "Bot name (optional)",
+                isError = genError != null && genError!!.contains("Bot name"),
+                supportingText = "Accounts will be named ${botName.trim().trim('_').ifEmpty { "RCX" }}_123456 — leave empty for the default: RCX_123456",
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(12.dp))
             NeonButton(
                 text = if (active) "GENERATING…" else "GENERATE ONLY",
@@ -458,9 +468,11 @@ private fun GeneratorCard(notify: (String) -> Unit) {
                     done = 0; total = count.toIntOrNull() ?: 4; stage = "Starting…"
                     val c = count.toIntOrNull() ?: 4
                     val r = region
+                    val bn = botName.trim()
+                    settings.botName = bn
                     scope.launch {
                         val res = withContext(Dispatchers.IO) {
-                            PythonBridge.generateAccountsOnly(context, c, r)
+                            PythonBridge.generateAccountsOnly(context, c, r, bn)
                         }
                         if (res.optBoolean("ok", false)) {
                             active = true
