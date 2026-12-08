@@ -1,0 +1,39 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # The repo intentionally does not commit gradle-wrapper.jar (it cannot
+      # be generated on the build-prep VM, which has no JDK). setup-gradle
+      # provisions the exact Gradle distribution from gradle-wrapper.properties'
+      # generation, so CI is fully self-sufficient. To build locally, run
+      # `gradle wrapper --gradle-version 8.7` once, then use ./gradlew.
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build release APK (debug-signed, installable)
+        run: gradle assembleRelease --stacktrace
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RCX-GG-Bot-APK
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
