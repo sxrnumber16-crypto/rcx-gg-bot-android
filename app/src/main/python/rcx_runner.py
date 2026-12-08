@@ -408,6 +408,16 @@ def is_running():
     return _ok(running=bool(_STATE["running"]))
 
 
+def ping():
+    """Health-check probe for the app: engine modules imported + run state.
+    Never raises; used by the Home health check card."""
+    try:
+        return _ok(loaded=_STATE.get("main") is not None,
+                   running=bool(_STATE["running"]))
+    except Exception as e:
+        return _err(str(e))
+
+
 # --------------------------------------------------------------------------
 # Stats / logs (same shape as main.py /api/stats)
 # --------------------------------------------------------------------------
@@ -573,6 +583,30 @@ async def _act_pause_all():
     for u in accs:
         bs.toggle_pause(u, new_state)
     return {"all_paused": new_state, "count": len(accs)}
+
+
+async def _act_set_all_paused(paused):
+    M = _STATE["main"]
+    bs = M.bot_state
+    accs = list(bs.accounts.keys())
+    for u in accs:
+        bs.toggle_pause(u, bool(paused))
+    return {"all_paused": bool(paused), "count": len(accs)}
+
+
+def set_all_paused(paused):
+    """Explicit pause/resume of EVERY bot (no toggle semantics).
+    Used by the app's battery guard and break mode, which must be able to
+    command a known state. Requires the engine loop to be running."""
+    try:
+        if _STATE.get("main") is None:
+            return _err("Engine not loaded yet")
+        if not _STATE["running"]:
+            return _err("Engine is not running")
+        res, err = _run_on_loop(lambda: _act_set_all_paused(bool(paused)))
+        return _err(err) if err else _ok(**res)
+    except Exception as e:
+        return _err(str(e))
 
 
 async def _act_delete(uid):
@@ -850,5 +884,144 @@ def get_clan_json(clan_id, region):
         except Exception:
             info["total_glory_counter"] = 0
         return json.dumps({"ok": True, "clan": info}, default=str, ensure_ascii=False)
+    except Exception as e:
+        return _err(str(e))
+
+
+# --------------------------------------------------------------------------
+# Account-only generator (v2): register fresh guest accounts WITHOUT
+# launching bot workers. Reuses the wizard's own registration helpers
+# (_mini_check_version -> _mini_register_one xN -> _mini_save_json_only),
+# runs on its own thread, and reports progress via get_generate_status_json.
+# --------------------------------------------------------------------------
+
+_GEN = {
+    "active": False, "done": 0, "total": 0, "region": "BD",
+    "stage_text": "Idle", "accounts": [], "error": "",
+}
+_GEN_LOCK = threading.Lock()
+
+
+def _gen_set(**kw):
+    with _GEN_LOCK:
+        _GEN.update(kw)
+
+
+def _gen_thread(count, region):
+    M = _STATE["main"]
+    try:
+        _gen_set(stage_text=f"Checking live game version for {region}...")
+        try:
+            vc = M._mini_check_version(region)
+        except Exception:
+            vc = None  # _mini_register_one falls back to pinned defaults
+        _gen_set(stage_text=f"Generating {count} guest account(s) ({region})...")
+        accounts = []        # trimmed view for the app UI
+        full_accounts = []   # full registration dicts, saved like the wizard does
+        fails = 0
+        rl_rounds = 0
+        cooldown_until = 0.0
+        # Same stop conditions as the wizard creation worker.
+        while len(accounts) < count:
+            wait = cooldown_until - time.time()
+            if wait > 0:
+                time.sleep(min(wait, 1.0))
+                continue
+            res = M._mini_register_one(region, vc)
+            if isinstance(res, dict):
+                fails = 0
+                rl_rounds = 0
+                full_accounts.append(res)
+                accounts.append({
+                    "uid": str(res.get("uid", "")),
+                    "password": str(res.get("password", "")),
+                    "name": str(res.get("name") or ""),
+                    "region": str(res.get("region") or region),
+                })
+                _gen_set(done=len(accounts),
+                         stage_text=f"Generated {len(accounts)}/{count}")
+                _rlog(f"[GENERATOR] Account {len(accounts)}/{count} generated: "
+                      f"UID {res.get('uid')}", "success")
+            elif res == "RATE_LIMIT":
+                now = time.time()
+                if now >= cooldown_until:
+                    rl_rounds += 1
+                    if rl_rounds > 4:
+                        _gen_set(error="Rate-limited by the game server too many times; "
+                                       "generation stopped")
+                        break
+                    cooldown_until = now + min(15 * rl_rounds, 45)
+                    _gen_set(stage_text=f"Rate-limited — cooling down "
+                                        f"({int(cooldown_until - now)}s)...")
+                time.sleep(1.0)
+            else:
+                fails += 1
+                if fails >= 20:
+                    _gen_set(error="Too many registration failures; generation stopped")
+                    break
+                time.sleep(0.3)
+        if accounts:
+            # Persist exactly like the wizard does: the FULL registration
+            # dicts go to accounts.json (_mini_save_json_only dedupes by UID
+            # and strips the bio/banner/homer flags itself).
+            try:
+                M._mini_save_json_only(full_accounts)
+            except Exception:
+                pass
+            _gen_set(accounts=accounts,
+                     stage_text=f"Done — {len(accounts)} account(s) generated and saved")
+            _rlog(f"[GENERATOR] Saved {len(accounts)} generated account(s)", "success")
+        elif not _GEN.get("error"):
+            _gen_set(error="No accounts could be generated")
+    except Exception as e:
+        _gen_set(error=f"Generation failed: {e}")
+        _rlog(f"[GENERATOR] Failed: {e}", "error")
+    finally:
+        _gen_set(active=False)
+
+
+def generate_accounts_only(count, region, state_dir):
+    """Start background generation of `count` (1..16) fresh guest accounts
+    for `region`. They are saved to accounts.json but NO bot workers are
+    launched. Poll get_generate_status_json() for progress + the list."""
+    try:
+        try:
+            count = int(count)
+        except Exception:
+            return _err("Count must be a number")
+        if count < 1 or count > 16:
+            return _err("Count must be between 1 and 16")
+        region, _clan, verr = _validate(region, "")
+        if verr:
+            return _err(verr)
+        with _GEN_LOCK:
+            if _GEN["active"]:
+                return _err("Generation is already in progress")
+        _prepare(state_dir)
+        M = _STATE.get("main")
+        if M is None:
+            return _err("Engine not loaded yet")
+        try:
+            if M.bot_state.creating:
+                return _err("Engine is busy creating accounts — try again in a moment")
+        except Exception:
+            pass
+        _gen_set(active=True, done=0, total=count, region=region,
+                 stage_text="Starting generator...", accounts=[], error="")
+        t = threading.Thread(target=_gen_thread, args=(count, region),
+                             name="rcx-generator", daemon=True)
+        t.start()
+        return _ok(started=True, count=count, region=region)
+    except Exception as e:
+        return _err(str(e))
+
+
+def get_generate_status_json():
+    try:
+        with _GEN_LOCK:
+            snap = dict(_GEN)
+            snap["accounts"] = list(_GEN["accounts"])
+        snap["ok"] = True
+        return json.dumps(snap, default=str, ensure_ascii=False)
     except Exception as e:
         return _err(str(e))
