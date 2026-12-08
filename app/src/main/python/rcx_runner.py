@@ -18,6 +18,7 @@ All public functions return JSON strings and never raise into Kotlin.
 import asyncio
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -41,6 +42,7 @@ _STATE = {
     "mode": None,
     "region": None,
     "clan_id": None,
+    "bot_name": "",
     "last_error": "",
 }
 _LOCAL_LOGS = []           # runner-level log lines (validation, start/stop)
@@ -140,6 +142,7 @@ def _prepare(state_dir):
                 _patch(GG.Config, "ACCOUNTS_FILE", j("accounts.json"))
             except Exception:
                 pass
+            _STATE["gg"] = GG
         except Exception:
             pass  # guest_generator is only needed by the create-team API path
 
@@ -193,6 +196,86 @@ def _validate(region, clan_id):
     if clan_id and not clan_id.isdigit():
         return None, None, "Guild ID must contain numbers only (or be empty to skip)"
     return region, clan_id, None
+
+
+# --------------------------------------------------------------------------
+# Bot name (nickname prefix) — Salman's "set the bot name before creating"
+#
+# Traced naming points (engine files are NOT edited):
+#   * Both app creation flows — Start create-4/8 and generate_accounts_only —
+#     call main._mini_register_one() (main.py), which takes the nickname from
+#     main._mini_make_name(): hardcoded  "RCX_" + 6 random digits, no
+#     parameter. _mini_make_name is a module-level function, so the runner
+#     patches it at runtime (same style as the state-path patching above):
+#     the wrapper keeps the engine's own random suffix and swaps only the
+#     leading tag. Squad rotation (_create_replacement_accounts_async) goes
+#     through _mini_register_one too, so rotated-in bots keep the name.
+#   * Empty name -> the original function is restored untouched (default).
+# --------------------------------------------------------------------------
+
+_NAME_STATE = {"prefix": None, "orig_make_name": None, "orig_gen_name": None}
+_BOT_NAME_MAX = 10
+_BOT_NAME_RE = re.compile(r"^[A-Za-z0-9_]+$")
+
+
+def _sanitize_bot_name(bot_name):
+    """Returns (prefix, error). prefix None = use the engine default.
+    Rules: trimmed of surrounding spaces/underscores, <= 10 chars,
+    letters/digits/underscore only."""
+    s = str(bot_name or "").strip().strip("_").strip()
+    if not s:
+        return None, None
+    if len(s) > _BOT_NAME_MAX:
+        return None, (f"Bot name is too long ({len(s)} chars) — "
+                      f"max {_BOT_NAME_MAX} characters")
+    if not _BOT_NAME_RE.match(s):
+        return None, ("Bot name may only contain letters, numbers and "
+                      "underscore (no spaces or symbols)")
+    return s, None
+
+
+def _apply_bot_name(M, prefix):
+    """Patch (or restore) main._mini_make_name for the given prefix.
+    prefix None restores the engine's original default behaviour."""
+    orig = _NAME_STATE["orig_make_name"]
+    if orig is None:
+        orig = getattr(M, "_mini_make_name", None)
+        if orig is None:
+            return  # engine has no patchable name maker — leave as-is
+        _NAME_STATE["orig_make_name"] = orig
+    _NAME_STATE["prefix"] = prefix
+    if not prefix:
+        M._mini_make_name = orig
+    else:
+        def _named_make_name(_orig=orig, _pfx=prefix):
+            base = str(_orig())
+            # Default shape is "RCX_" + 6 random digits: keep the engine's
+            # own random suffix for this call, swap only the leading tag.
+            suffix = base.rsplit("_", 1)[-1] if "_" in base else base[-6:]
+            return f"{_pfx}_{suffix}"
+
+        M._mini_make_name = _named_make_name
+
+    # Bonus coverage: the New-squad button (create_team ->
+    # main.create_four_accounts -> AccountGenerator.generate_batch(
+    # prefix="rcx") -> create_one -> guest_generator.generate_random_name)
+    # hardcodes its prefix inside main.py, but generate_random_name itself
+    # is a module-level function — wrap it so a set bot name wins there too.
+    GG = _STATE.get("gg")
+    if GG is not None:
+        gorig = _NAME_STATE["orig_gen_name"]
+        if gorig is None:
+            gorig = getattr(GG, "generate_random_name", None)
+            if gorig is not None:
+                _NAME_STATE["orig_gen_name"] = gorig
+        if gorig is not None:
+            if prefix:
+                def _named_gen_name(_prefix=None, _orig=gorig, _pfx=prefix):
+                    return _orig(_pfx)
+
+                GG.generate_random_name = _named_gen_name
+            else:
+                GG.generate_random_name = gorig
 
 
 async def _launch_accounts(M, BR, launch_list):
@@ -356,24 +439,31 @@ def _engine_thread(kind, count, region, clan_id):
         _rlog("Engine stopped.")
 
 
-def start_engine(count_or_mode, region, clan_id, state_dir):
+def start_engine(count_or_mode, region, clan_id, state_dir, bot_name=""):
     """Start the bot engine. count_or_mode: 4 / 8 / 'load' (also accepts the
-    wizard's 1 / 2 / 3). Returns immediately; creation runs in background."""
+    wizard's 1 / 2 / 3). bot_name: optional nickname prefix for accounts
+    created by this run (empty = engine default "RCX_…"). Returns
+    immediately; creation runs in background."""
     try:
         region, clan_id, verr = _validate(region, clan_id)
         if verr:
             return _err(verr)
+        name_prefix, nerr = _sanitize_bot_name(bot_name)
+        if nerr:
+            return _err(nerr)
         kind, count = _parse_mode(count_or_mode)
         if kind is None:
             return _err(f"Unknown mode '{count_or_mode}' (use 4, 8 or 'load')")
         if _STATE["running"]:
             return _err("Engine is already running — stop it first")
-        _prepare(state_dir)
+        M, _BR = _prepare(state_dir)
+        _apply_bot_name(M, name_prefix)
         _STATE["running"] = True
         _STATE["started_at"] = time.time()
         _STATE["mode"] = count_or_mode
         _STATE["region"] = region
         _STATE["clan_id"] = clan_id
+        _STATE["bot_name"] = name_prefix or ""
         _STATE["last_error"] = ""
         t = threading.Thread(
             target=_engine_thread, args=(kind, count, region, clan_id),
@@ -381,8 +471,10 @@ def start_engine(count_or_mode, region, clan_id, state_dir):
         _STATE["thread"] = t
         t.start()
         _rlog(f"Engine starting: mode={count_or_mode} region={region} "
-              f"guild={clan_id or 'skip'}")
-        return _ok(mode=count_or_mode, region=region, clan_id=clan_id)
+              f"guild={clan_id or 'skip'} "
+              f"bot_name={name_prefix or 'default'}")
+        return _ok(mode=count_or_mode, region=region, clan_id=clan_id,
+                   bot_name=name_prefix or "")
     except Exception as e:
         _STATE["running"] = False
         _STATE["last_error"] = traceback.format_exc()
@@ -907,9 +999,10 @@ def _gen_set(**kw):
         _GEN.update(kw)
 
 
-def _gen_thread(count, region):
+def _gen_thread(count, region, bot_name_prefix=None):
     M = _STATE["main"]
     try:
+        _apply_bot_name(M, bot_name_prefix)
         _gen_set(stage_text=f"Checking live game version for {region}...")
         try:
             vc = M._mini_check_version(region)
@@ -980,9 +1073,10 @@ def _gen_thread(count, region):
         _gen_set(active=False)
 
 
-def generate_accounts_only(count, region, state_dir):
+def generate_accounts_only(count, region, state_dir, bot_name=""):
     """Start background generation of `count` (1..16) fresh guest accounts
-    for `region`. They are saved to accounts.json but NO bot workers are
+    for `region`. bot_name: optional nickname prefix (empty = engine
+    default). They are saved to accounts.json but NO bot workers are
     launched. Poll get_generate_status_json() for progress + the list."""
     try:
         try:
@@ -994,6 +1088,9 @@ def generate_accounts_only(count, region, state_dir):
         region, _clan, verr = _validate(region, "")
         if verr:
             return _err(verr)
+        name_prefix, nerr = _sanitize_bot_name(bot_name)
+        if nerr:
+            return _err(nerr)
         with _GEN_LOCK:
             if _GEN["active"]:
                 return _err("Generation is already in progress")
@@ -1006,12 +1103,14 @@ def generate_accounts_only(count, region, state_dir):
                 return _err("Engine is busy creating accounts — try again in a moment")
         except Exception:
             pass
+        _apply_bot_name(M, name_prefix)
         _gen_set(active=True, done=0, total=count, region=region,
                  stage_text="Starting generator...", accounts=[], error="")
-        t = threading.Thread(target=_gen_thread, args=(count, region),
+        t = threading.Thread(target=_gen_thread, args=(count, region, name_prefix),
                              name="rcx-generator", daemon=True)
         t.start()
-        return _ok(started=True, count=count, region=region)
+        return _ok(started=True, count=count, region=region,
+                   bot_name=name_prefix or "")
     except Exception as e:
         return _err(str(e))
 
