@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RCX GG Bot</string>
+    <string name="engine_channel_name">RCX Engine</string>
+    <string name="engine_channel_desc">Live bot engine status</string>
+</resources>

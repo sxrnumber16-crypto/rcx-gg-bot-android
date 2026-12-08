@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Platform shell theme only; all visible UI is Jetpack Compose with the
+         neon theme in ui/Theme.kt. Kept dark so there is never a white flash. -->
+    <style name="Theme.RCXGGBot" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/rcx_bg</item>
+        <item name="android:statusBarColor">@color/rcx_bg</item>
+        <item name="android:navigationBarColor">@color/rcx_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
