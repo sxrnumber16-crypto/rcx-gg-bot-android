@@ -61,6 +61,33 @@ object PythonBridge {
         return call("start_engine", mode, region, clanId, stateDir(context).absolutePath)
     }
 
+    /** v2 health-check probe: Python up + engine modules imported. */
+    fun pingEngine(context: Context): JSONObject {
+        val ready = ensureStarted(context)
+        if (!ready.optBoolean("ok", false)) return ready
+        return call("ping")
+    }
+
+    /** v2: explicit pause/resume of every bot (battery guard / break mode). */
+    fun setAllPaused(paused: Boolean): JSONObject = call("set_all_paused", paused)
+
+    /** v2 feature 23: start background account-only generation. */
+    fun generateAccountsOnly(context: Context, count: Int, region: String): JSONObject {
+        val ready = ensureStarted(context)
+        if (!ready.optBoolean("ok", false)) return ready
+        return call("generate_accounts_only", count, region, stateDir(context).absolutePath)
+    }
+
+    /** v2 feature 23: generation progress + finished account list. */
+    fun getGenerateStatus(): JSONObject {
+        return try {
+            val raw = module().callAttr("get_generate_status_json")?.toString() ?: "{}"
+            JSONObject(raw)
+        } catch (t: Throwable) {
+            JSONObject().put("ok", false).put("error", t.message ?: t.toString())
+        }
+    }
+
     fun stopEngine(): JSONObject = call("stop_engine")
 
     fun isRunning(): Boolean =

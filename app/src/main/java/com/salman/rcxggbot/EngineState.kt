@@ -17,10 +17,15 @@ data class AccountRow(
     val status: String,
     val paused: Boolean,
     val groupId: String,
-    val clanId: String
+    val clanId: String,
+    // v2 feature 7 — extra real per-account fields the engine's BotState
+    // account records carry (register_account in main.py).
+    val likes: Int = 0,
+    val activeMatches: Int = 0,
+    val lastMatchTime: String = ""
 )
 
-data class LogRow(val time: String, val message: String, val level: String)
+data class LogRow(val time: String, val message: String, val level: String, val epoch: Double = 0.0)
 
 data class StatsSnapshot(
     val running: Boolean = false,
@@ -63,7 +68,10 @@ data class StatsSnapshot(
                         status = a.optString("status", "OFFLINE"),
                         paused = a.optBoolean("is_paused", false),
                         groupId = a.optString("group_id"),
-                        clanId = a.optString("clan_id")
+                        clanId = a.optString("clan_id"),
+                        likes = a.optInt("likes", 0),
+                        activeMatches = a.optInt("active_matches", 0),
+                        lastMatchTime = a.optString("last_match_time", "")
                     )
                 }
             }
@@ -75,7 +83,8 @@ data class StatsSnapshot(
                     logs += LogRow(
                         time = l.optString("time"),
                         message = l.optString("message"),
-                        level = l.optString("level", "info")
+                        level = l.optString("level", "info"),
+                        epoch = l.optDouble("t", 0.0)
                     )
                 }
             }
@@ -106,10 +115,30 @@ data class StatsSnapshot(
     }
 }
 
+/**
+ * Live guard/automation state owned by EngineService (v2 features 1, 11,
+ * 12, 13) and rendered by the Dashboard. All values are snapshots written
+ * by the service's 5-second tick; the UI only reads.
+ */
+data class GuardInfo(
+    val gloryTarget: Int = 0,          // 0 = no target this run
+    val batteryGuardEnabled: Boolean = false,
+    val batteryLevel: Int = -1,        // -1 = unknown
+    val batteryCharging: Boolean = false,
+    val batteryPaused: Boolean = false,
+    val breakEnabled: Boolean = false,
+    val breakPaused: Boolean = false,
+    val nextBreakInSec: Int = -1,      // -1 = not scheduled / not running
+    val breakEndsInSec: Int = -1       // valid while breakPaused
+)
+
 /** Single observable stats holder, refreshed by a poll loop in MainActivity
  *  and by EngineService's notification updater (same process). */
 object EngineState {
     var stats by mutableStateOf(StatsSnapshot())
+        private set
+
+    var guard by mutableStateOf(GuardInfo())
         private set
 
     @Volatile
@@ -117,5 +146,9 @@ object EngineState {
 
     fun refreshFrom(json: JSONObject) {
         stats = StatsSnapshot.from(json)
+    }
+
+    fun updateGuard(info: GuardInfo) {
+        guard = info
     }
 }

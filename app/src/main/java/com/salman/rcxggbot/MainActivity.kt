@@ -68,7 +68,11 @@ import androidx.core.content.ContextCompat
 import com.salman.rcxggbot.ui.AccountsScreen
 import com.salman.rcxggbot.ui.ClanScreen
 import com.salman.rcxggbot.ui.DashboardScreen
+import com.salman.rcxggbot.ui.GuideScreen
 import com.salman.rcxggbot.ui.HomeScreen
+import com.salman.rcxggbot.ui.RcxThemeChoice
+import com.salman.rcxggbot.ui.RcxThemeState
+import com.salman.rcxggbot.ui.SetupWizardScreen
 import com.salman.rcxggbot.ui.PulseDot
 import com.salman.rcxggbot.ui.RcxBg
 import com.salman.rcxggbot.ui.RcxCyan
@@ -113,6 +117,11 @@ private fun RcxRoot() {
     var bootError by remember { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var showBatteryPrompt by remember { mutableStateOf(false) }
+    // v2: full-screen overlays — "wizard" (feature 10) / "guide" (feature 34).
+    var overlay by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // v2 feature 28: seed the live theme from the persisted choice.
+    remember { RcxThemeState.choice = RcxThemeChoice.fromKey(settings.themeChoice) }
 
     val notify: (String) -> Unit = { msg -> scope.launch { snackbar.showSnackbar(msg) } }
 
@@ -272,6 +281,10 @@ private fun RcxRoot() {
                     Text("Preparing the original RCX Python core", color = RcxMuted, style = MaterialTheme.typography.bodySmall)
                 }
 
+                overlay == "wizard" -> SetupWizardScreen(notify, onBack = { overlay = null })
+
+                overlay == "guide" -> GuideScreen(onBack = { overlay = null })
+
                 else -> AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
@@ -282,11 +295,21 @@ private fun RcxRoot() {
                     label = "tabTransition"
                 ) { target ->
                     when (target) {
-                        0 -> HomeScreen(notify, goDashboard = { tab = 1 }, goSettings = { tab = 4 })
+                        0 -> HomeScreen(
+                            notify,
+                            goDashboard = { tab = 1 },
+                            goSettings = { tab = 4 },
+                            goWizard = { overlay = "wizard" },
+                            goGuide = { overlay = "guide" }
+                        )
                         1 -> DashboardScreen(notify)
                         2 -> AccountsScreen(notify)
                         3 -> ClanScreen(notify)
-                        else -> SettingsScreen(notify)
+                        else -> SettingsScreen(
+                            notify,
+                            goWizard = { overlay = "wizard" },
+                            goGuide = { overlay = "guide" }
+                        )
                     }
                 }
             }
