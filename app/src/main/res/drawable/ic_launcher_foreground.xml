@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Neon terminal prompt ">_" — the RCX NEON CYBER TERMINAL mark.
+     Drawn inside the adaptive-icon safe zone on a near-black background. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- glow ring -->
+    <path
+        android:fillColor="#1433E5FF"
+        android:pathData="M54,14 a40,40 0 1,0 0.1,0 z" />
+    <path
+        android:strokeColor="#33E5FF"
+        android:strokeWidth="2.5"
+        android:fillColor="#0A0F1E"
+        android:pathData="M54,18 a36,36 0 1,0 0.1,0 z" />
+    <!-- ">" chevron in neon cyan -->
+    <path
+        android:strokeColor="#33E5FF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000"
+        android:pathData="M36,38 L56,54 L36,70" />
+    <!-- "_" cursor in neon magenta -->
+    <path
+        android:strokeColor="#FF3DF2"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M62,70 L80,70" />
+</vector>
