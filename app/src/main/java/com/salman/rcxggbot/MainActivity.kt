@@ -282,7 +282,7 @@ private fun RcxRoot() {
                     label = "tabTransition"
                 ) { target ->
                     when (target) {
-                        0 -> HomeScreen(notify) { tab = 1 }
+                        0 -> HomeScreen(notify, goDashboard = { tab = 1 }, goSettings = { tab = 4 })
                         1 -> DashboardScreen(notify)
                         2 -> AccountsScreen(notify)
                         3 -> ClanScreen(notify)
