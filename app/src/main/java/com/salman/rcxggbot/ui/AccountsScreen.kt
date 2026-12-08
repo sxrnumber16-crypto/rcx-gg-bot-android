@@ -60,7 +60,7 @@ fun AccountsScreen(notify: (String) -> Unit) {
         scope.launch {
             val res = withContext(Dispatchers.IO) { PythonBridge.accountAction(action, uid) }
             notify(
-                if (res.optBoolean("ok", false) || res.optBoolean("status", "") == "ok") "$label done"
+                if (res.optBoolean("ok", false) || res.optString("status", "") == "ok") "$label done"
                 else "$label failed: ${res.optString("error", "unknown error")}"
             )
         }
