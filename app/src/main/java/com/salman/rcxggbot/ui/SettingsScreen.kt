@@ -138,6 +138,9 @@ fun SettingsScreen(notify: (String) -> Unit) {
             }
         }
 
+        // ---- Private DNS (required by the original RCX setup) ----
+        DnsCard(notify)
+
         // ---- Battery / background run ----
         NeonCard(accent = if (batteryExempt) RcxEmerald else RcxAmber) {
             Column {

@@ -89,7 +89,7 @@ private fun ModeCard(
 }
 
 @Composable
-fun HomeScreen(notify: (String) -> Unit, goDashboard: () -> Unit) {
+fun HomeScreen(notify: (String) -> Unit, goDashboard: () -> Unit, goSettings: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { SettingsStore(context) }
     val stats = EngineState.stats
@@ -185,6 +185,13 @@ fun HomeScreen(notify: (String) -> Unit, goDashboard: () -> Unit) {
                 }
             }
         }
+
+        // ---- Private DNS reminder (original setup requirement) ----
+        DnsReminderRow(
+            notify = notify,
+            onOpenSettings = goSettings,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         Spacer(Modifier.height(2.dp))
 
