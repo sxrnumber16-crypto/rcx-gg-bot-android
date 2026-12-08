@@ -22,7 +22,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -187,12 +187,12 @@ fun ClanScreen(notify: (String) -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(RcxSpacing.cardGap), modifier = Modifier.fillMaxWidth()) {
                         StatCard("Members", c.optInt("member_count", 0), Icons.Filled.Groups, RcxCyan, Modifier.weight(1f))
-                        StatCard("Weekly glory", c.optInt("weekly_glory", 0), Icons.Filled.TrendingUp, RcxEmerald, Modifier.weight(1f))
+                        StatCard("Weekly glory", c.optInt("weekly_glory", 0), Icons.AutoMirrored.Filled.TrendingUp, RcxEmerald, Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(RcxSpacing.cardGap))
                     Row(horizontalArrangement = Arrangement.spacedBy(RcxSpacing.cardGap), modifier = Modifier.fillMaxWidth()) {
                         StatCard("Glory gained", c.optInt("total_gained", 0), Icons.Filled.EmojiEvents, RcxAmber, Modifier.weight(1f))
-                        StatCard("Weekly gained", c.optInt("weekly_gained", 0), Icons.Filled.TrendingUp, RcxMagenta, Modifier.weight(1f))
+                        StatCard("Weekly gained", c.optInt("weekly_gained", 0), Icons.AutoMirrored.Filled.TrendingUp, RcxMagenta, Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(

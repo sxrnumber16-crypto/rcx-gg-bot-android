@@ -6,6 +6,9 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -15,16 +18,53 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 // ---------------------------------------------------------------------------
-// RCX NEON CYBER palette — near-black base, cyan + magenta neon accents,
-// matching the original code's "NEON CYBER TERMINAL" identity.
+// RCX NEON CYBER palette — near-black base, neon accents, matching the
+// original code's "NEON CYBER TERMINAL" identity.
+//
+// v2 (feature 28): the two accent colours are THEME-DRIVEN. RcxCyan /
+// RcxMagenta / RcxAccentBrush are custom getters over RcxThemeState, so
+// switching the theme in Settings recolours the whole app immediately
+// (every screen reads the accents through these getters during composition).
+// Status colours (emerald/amber/red) stay fixed — they are semantic.
 // ---------------------------------------------------------------------------
+
+/** Selectable accent themes (v2 feature 28). Keys match SettingsStore. */
+enum class RcxThemeChoice(
+    val key: String,
+    val label: String,
+    val primary: Color,
+    val secondary: Color
+) {
+    CYAN("cyan", "Neon Cyan", Color(0xFF33E5FF), Color(0xFFFF3DF2)),
+    MATRIX("green", "Matrix Green", Color(0xFF3DFF62), Color(0xFFB6FF3D)),
+    PURPLE("purple", "Royal Purple", Color(0xFFB26BFF), Color(0xFF5E8BFF)),
+    CRIMSON("red", "Crimson Red", Color(0xFFFF4757), Color(0xFFFF8A3D));
+
+    companion object {
+        fun fromKey(key: String): RcxThemeChoice =
+            entries.firstOrNull { it.key == key } ?: CYAN
+    }
+}
+
+/** Live theme holder — writing [choice] recomposes everything that reads
+ *  the accent getters below. Seeded from SettingsStore at app start and
+ *  updated by the Settings theme picker. */
+object RcxThemeState {
+    var choice by mutableStateOf(RcxThemeChoice.CYAN)
+}
+
 val RcxBg = Color(0xFF05070D)
 val RcxBgDeep = Color(0xFF03040A)
 val RcxSurface = Color(0xFF0B1120)
 val RcxSurfaceHi = Color(0xFF111A30)
 val RcxBorder = Color(0xFF1E2B4A)
-val RcxCyan = Color(0xFF33E5FF)
-val RcxMagenta = Color(0xFFFF3DF2)
+
+/** Primary neon accent (theme-driven). */
+val RcxCyan: Color get() = RcxThemeState.choice.primary
+
+/** Secondary neon accent (theme-driven). */
+val RcxMagenta: Color get() = RcxThemeState.choice.secondary
+
 val RcxEmerald = Color(0xFF2DFFA6)
 val RcxAmber = Color(0xFFFFC44D)
 val RcxRed = Color(0xFFFF5470)
@@ -38,26 +78,10 @@ val RcxScreenBrush = Brush.verticalGradient(
 val RcxCardBrush = Brush.linearGradient(
     colors = listOf(Color(0xFF101A33), Color(0xFF0A1122))
 )
-val RcxAccentBrush = Brush.horizontalGradient(
-    colors = listOf(RcxCyan, RcxMagenta)
-)
 
-private val RcxColors = darkColorScheme(
-    primary = RcxCyan,
-    onPrimary = Color(0xFF02131A),
-    secondary = RcxMagenta,
-    onSecondary = Color(0xFF1A0218),
-    tertiary = RcxEmerald,
-    background = RcxBg,
-    onBackground = RcxText,
-    surface = RcxSurface,
-    onSurface = RcxText,
-    surfaceVariant = RcxSurfaceHi,
-    onSurfaceVariant = RcxMuted,
-    outline = RcxBorder,
-    error = RcxRed,
-    onError = Color.White
-)
+/** Accent gradient (theme-driven — buttons, highlights). */
+val RcxAccentBrush: Brush
+    get() = Brush.horizontalGradient(colors = listOf(RcxCyan, RcxMagenta))
 
 // Bold display typography for headings/stats (gaming feel), clean body text.
 private val RcxTypography = Typography(
@@ -94,7 +118,26 @@ private val RcxShapes = Shapes(
 
 @Composable
 fun RcxTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = RcxColors, typography = RcxTypography, shapes = RcxShapes) {
+    // Reading RcxThemeState.choice here re-derives the Material scheme when
+    // the theme changes, so Material components follow the accents too.
+    val choice = RcxThemeState.choice
+    val colors = darkColorScheme(
+        primary = choice.primary,
+        onPrimary = Color(0xFF02131A),
+        secondary = choice.secondary,
+        onSecondary = Color(0xFF1A0218),
+        tertiary = RcxEmerald,
+        background = RcxBg,
+        onBackground = RcxText,
+        surface = RcxSurface,
+        onSurface = RcxText,
+        surfaceVariant = RcxSurfaceHi,
+        onSurfaceVariant = RcxMuted,
+        outline = RcxBorder,
+        error = RcxRed,
+        onError = Color.White
+    )
+    MaterialTheme(colorScheme = colors, typography = RcxTypography, shapes = RcxShapes) {
         content()
     }
 }

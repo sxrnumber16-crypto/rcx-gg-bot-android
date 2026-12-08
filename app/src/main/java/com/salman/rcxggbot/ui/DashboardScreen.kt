@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import com.salman.rcxggbot.EngineService
 import com.salman.rcxggbot.EngineState
 import com.salman.rcxggbot.PythonBridge
+import com.salman.rcxggbot.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,6 +106,75 @@ fun DashboardScreen(notify: (String) -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(RcxSpacing.cardGap), modifier = Modifier.fillMaxWidth()) {
             StatCard("EXP / hour", stats.expPerHour, Icons.Filled.Speed, RcxCyan, Modifier.weight(1f))
             StatCard("Uptime (min)", stats.uptimeSec / 60, Icons.Filled.Timer, RcxMagenta, Modifier.weight(1f))
+        }
+
+        // ---- Glory target progress (feature 1) ----
+        val settings = remember { SettingsStore(context) }
+        val guard = EngineState.guard
+        val target = if (guard.gloryTarget > 0) guard.gloryTarget else settings.lastGloryTarget
+        if (target > 0) {
+            NeonCard(accent = RcxAmber) {
+                Column {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        SectionTitle("Glory target", RcxAmber)
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            "${stats.glory} / $target",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = RcxText, fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    val frac = (stats.glory.toFloat() / target).coerceIn(0f, 1f)
+                    val animated by animateFloatAsState(frac, tween(600), label = "targetProgress")
+                    LinearProgressIndicator(
+                        progress = { animated },
+                        modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(5.dp)),
+                        color = RcxAmber, trackColor = RcxSurfaceHi
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        if (stats.glory >= target) "Target reached — engine stops automatically."
+                        else "${target - stats.glory} glory to go · the engine stops itself at the target",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+
+        // ---- Guard status (features 11 + 13) ----
+        if (guard.batteryGuardEnabled || guard.breakEnabled) {
+            NeonCard(accent = if (guard.batteryPaused || guard.breakPaused) RcxAmber else RcxCyan) {
+                Column {
+                    SectionTitle("Automation guards", RcxCyan)
+                    Spacer(Modifier.height(8.dp))
+                    if (guard.batteryGuardEnabled) {
+                        Text(
+                            "Battery guard: " + when {
+                                guard.batteryPaused -> "PAUSED — battery ${guard.batteryLevel}% " +
+                                    if (guard.batteryCharging) "(charging)" else "(not charging)"
+                                guard.batteryLevel >= 0 -> "watching · battery ${guard.batteryLevel}%" +
+                                    if (guard.batteryCharging) " · charging" else ""
+                                else -> "watching"
+                            },
+                            style = MaterialTheme.typography.bodyMedium, color = RcxText
+                        )
+                    }
+                    if (guard.breakEnabled) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Break mode: " + when {
+                                guard.breakPaused -> "ON BREAK — resumes in " +
+                                    EngineService.formatUptime(guard.breakEndsInSec.coerceAtLeast(0))
+                                guard.nextBreakInSec >= 0 -> "next break in " +
+                                    EngineService.formatUptime(guard.nextBreakInSec)
+                                else -> "armed"
+                            },
+                            style = MaterialTheme.typography.bodyMedium, color = RcxText
+                        )
+                    }
+                }
+            }
         }
 
         // ---- Creation progress ----

@@ -14,7 +14,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -24,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +42,7 @@ import com.salman.rcxggbot.EngineState
 import com.salman.rcxggbot.PythonBridge
 import com.salman.rcxggbot.SettingsStore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -55,6 +59,7 @@ fun AccountsScreen(notify: (String) -> Unit) {
     var addError by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<AccountRow?>(null) }
     var showSquadDialog by remember { mutableStateOf(false) }
+    var showBulkDialog by remember { mutableStateOf(false) }
 
     fun act(action: String, uid: String, label: String) {
         scope.launch {
@@ -88,6 +93,22 @@ fun AccountsScreen(notify: (String) -> Unit) {
                     enabled = running,
                     modifier = Modifier.weight(1f),
                     onClick = { showSquadDialog = true }
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            GhostButton(
+                text = "Bulk add accounts",
+                icon = Icons.Filled.GroupAdd,
+                accent = RcxMagenta,
+                enabled = running,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { showBulkDialog = true }
+            )
+            if (!running) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Bulk add joins the live session — start the engine first (Home tab).",
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
         }
@@ -147,6 +168,11 @@ fun AccountsScreen(notify: (String) -> Unit) {
             }
         }
 
+        // ---- Account-only generator (feature 23) ----
+        item {
+            GeneratorCard(notify)
+        }
+
         item { SectionTitle("Bot accounts · ${stats.accounts.size}", RcxMagenta) }
 
         if (stats.accounts.isEmpty()) {
@@ -176,11 +202,36 @@ fun AccountsScreen(notify: (String) -> Unit) {
                         StatusChip(if (acc.paused) "PAUSED" else acc.status)
                     }
                     Spacer(Modifier.height(8.dp))
+                    // Feature 7: per-bot performance — every value here is a
+                    // real field of the engine's BotState account record.
                     Text(
-                        "Level ${acc.level} · EXP ${acc.exp} (+${acc.gainedExp}) · Matches ${acc.matches}" +
+                        "Level ${acc.level} · EXP ${acc.exp} (+${acc.gainedExp}) · Matches ${acc.matches} · Likes ${acc.likes}" +
                             if (acc.clanId.isNotBlank()) " · Guild ${acc.clanId}" else "",
                         style = MaterialTheme.typography.bodySmall, color = RcxText
                     )
+                    if (acc.activeMatches > 0 || (acc.lastMatchTime.isNotBlank() && acc.lastMatchTime != "Ready")) {
+                        Text(
+                            "Active matches ${acc.activeMatches} · Last match ${acc.lastMatchTime}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    if (acc.exp > 0 && acc.gainedExp > 0) {
+                        Spacer(Modifier.height(6.dp))
+                        val frac = (acc.gainedExp.toFloat() / acc.exp).coerceIn(0f, 1f)
+                        val animated by androidx.compose.animation.core.animateFloatAsState(
+                            frac, androidx.compose.animation.core.tween(600), label = "botExpProgress"
+                        )
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { animated },
+                            modifier = Modifier.fillMaxWidth().height(6.dp)
+                                .androidx.compose.ui.draw.clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)),
+                            color = RcxCyan, trackColor = RcxSurfaceHi
+                        )
+                        Text(
+                            "Session EXP: +${acc.gainedExp} of ${acc.exp} total EXP earned by this bot",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         GhostButton(
@@ -289,4 +340,308 @@ fun AccountsScreen(notify: (String) -> Unit) {
             }
         )
     }
+
+    // ---- Bulk add dialog (feature 24) ----
+    if (showBulkDialog) {
+        BulkAddDialog(
+            notify = notify,
+            onDismiss = { showBulkDialog = false }
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Feature 23: account-only generator. Registers fresh guest accounts via
+// rcx_runner.generate_accounts_only (the wizard's own registration helpers)
+// WITHOUT launching bot workers; results land in accounts.json and are
+// listed here with copy / copy-all / export-.txt.
+// ---------------------------------------------------------------------------
+
+private data class GenAccount(val uid: String, val password: String, val name: String, val region: String)
+
+@Composable
+private fun GeneratorCard(notify: (String) -> Unit) {
+    val context = LocalContext.current
+    val settings = remember { SettingsStore(context) }
+    val scope = rememberCoroutineScope()
+
+    var count by remember { mutableStateOf("4") }
+    var region by remember { mutableStateOf(settings.defaultRegion) }
+    var active by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf(0) }
+    var total by remember { mutableStateOf(0) }
+    var stage by remember { mutableStateOf("") }
+    var genError by remember { mutableStateOf<String?>(null) }
+    var generated by remember { mutableStateOf<List<GenAccount>>(emptyList()) }
+
+    var pendingExport by remember { mutableStateOf("") }
+    val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri: android.net.Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = pendingExport
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                    } ?: throw IllegalStateException("Could not open the chosen file")
+                }
+            }
+            notify(res.fold(
+                onSuccess = { "Accounts exported (.txt)" },
+                onFailure = { "Export failed: ${it.message}" }
+            ))
+        }
+    }
+
+    // Poll generation progress while active.
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        while (true) {
+            val st = withContext(Dispatchers.IO) { PythonBridge.getGenerateStatus() }
+            done = st.optInt("done", 0)
+            total = st.optInt("total", 0)
+            stage = st.optString("stage_text", "")
+            val err = st.optString("error", "")
+            if (err.isNotBlank()) genError = err
+            val arr = st.optJSONArray("accounts")
+            if (arr != null && arr.length() > 0) {
+                generated = (0 until arr.length()).mapNotNull { i ->
+                    val a = arr.optJSONObject(i) ?: return@mapNotNull null
+                    GenAccount(
+                        uid = a.optString("uid"), password = a.optString("password"),
+                        name = a.optString("name"), region = a.optString("region", region)
+                    )
+                }.filter { it.uid.isNotBlank() }
+            }
+            if (!st.optBoolean("active", false)) {
+                active = false
+                if (generated.isNotEmpty()) notify("Generated ${generated.size} account(s) — saved, not launched")
+                break
+            }
+            delay(1500)
+        }
+    }
+
+    NeonCard(accent = RcxMagenta) {
+        Column {
+            SectionTitle("Account generator · no bots launched", RcxMagenta)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Creates fresh guest accounts and saves them — nothing plays until you start or load them.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("How many", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(6.dp))
+            NeonSegmented(listOf("1", "2", "4", "8", "12", "16"), count, { count = it }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            Text("Region", style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(6.dp))
+            NeonSegmented(listOf("BD", "IND"), region, { region = it }, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+            NeonButton(
+                text = if (active) "GENERATING…" else "GENERATE ONLY",
+                icon = Icons.Filled.Add,
+                enabled = !active,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    genError = null
+                    generated = emptyList()
+                    done = 0; total = count.toIntOrNull() ?: 4; stage = "Starting…"
+                    val c = count.toIntOrNull() ?: 4
+                    val r = region
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            PythonBridge.generateAccountsOnly(context, c, r)
+                        }
+                        if (res.optBoolean("ok", false)) {
+                            active = true
+                        } else {
+                            genError = res.optString("error", "Generator failed to start")
+                        }
+                    }
+                }
+            )
+            if (active) {
+                Spacer(Modifier.height(10.dp))
+                val frac = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+                val animated by androidx.compose.animation.core.animateFloatAsState(
+                    frac, androidx.compose.animation.core.tween(500), label = "genProgress"
+                )
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { animated },
+                    modifier = Modifier.fillMaxWidth().height(7.dp)
+                        .androidx.compose.ui.draw.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)),
+                    color = RcxMagenta, trackColor = RcxSurfaceHi
+                )
+                Spacer(Modifier.height(6.dp))
+                Text("$done/$total · $stage", style = MaterialTheme.typography.bodySmall, color = RcxText)
+            }
+            if (genError != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(genError!!, color = RcxRed, style = MaterialTheme.typography.bodySmall)
+            }
+            if (generated.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                SectionTitle("Generated · ${generated.size}", RcxEmerald)
+                Spacer(Modifier.height(8.dp))
+                generated.forEach { acc ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "${acc.name.ifBlank { "rcx" }} · ${acc.region}",
+                                style = MaterialTheme.typography.titleMedium, color = RcxText
+                            )
+                            Text(
+                                "UID ${acc.uid} · ${acc.password}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = RcxText
+                            )
+                        }
+                        GhostButton(
+                            text = "Copy",
+                            icon = Icons.Filled.ContentCopy,
+                            accent = RcxCyan,
+                            modifier = Modifier.width(96.dp),
+                            onClick = {
+                                copyTextToClipboard(
+                                    context, "RCX account", "${acc.uid}:${acc.password}", notify,
+                                    "Copied UID:password for ${acc.uid}"
+                                )
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostButton(
+                        text = "Copy all",
+                        icon = Icons.Filled.ContentCopy,
+                        accent = RcxCyan,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            copyTextToClipboard(
+                                context, "RCX accounts",
+                                generated.joinToString("\n") { "${it.uid}:${it.password}" },
+                                notify, "Copied ${generated.size} account(s)"
+                            )
+                        }
+                    )
+                    GhostButton(
+                        text = "Export .txt",
+                        icon = Icons.Filled.FileDownload,
+                        accent = RcxMagenta,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            pendingExport = generated.joinToString("\n") { "${it.uid}:${it.password}" }
+                            exportLauncher.launch("rcx_accounts.txt")
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Feature 24: bulk add. Parses pasted UID:password lines (also comma /
+// whitespace separated), shows valid/invalid counts, then adds each via
+// the existing add-account bridge call, sequentially, with progress.
+// ---------------------------------------------------------------------------
+
+private fun parseBulkAccounts(text: String): Pair<List<Pair<String, String>>, Int> {
+    val valid = mutableListOf<Pair<String, String>>()
+    var invalid = 0
+    val splitter = Regex("[:\\s,;]+")
+    for (raw in text.lines()) {
+        val line = raw.trim()
+        if (line.isEmpty()) continue
+        val parts = line.split(splitter).filter { it.isNotEmpty() }
+        if (parts.size >= 2 && parts[0].all { it.isDigit() } && parts[0].length >= 5) {
+            valid += parts[0] to parts[1]
+        } else {
+            invalid++
+        }
+    }
+    return valid to invalid
+}
+
+@Composable
+private fun BulkAddDialog(notify: (String) -> Unit, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var adding by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<String?>(null) }
+    val (valid, invalid) = remember(text) { parseBulkAccounts(text) }
+
+    AlertDialog(
+        onDismissRequest = { if (!adding) onDismiss() },
+        containerColor = RcxSurface,
+        title = { Text("Bulk add accounts", color = RcxText) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Paste one account per line: UID:password (comma or space separators also work). Each bot joins the live session.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("Accounts list") },
+                    minLines = 5,
+                    maxLines = 8,
+                    enabled = !adding,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = RcxSurface,
+                        unfocusedContainerColor = RcxSurface,
+                        focusedBorderColor = RcxCyan,
+                        unfocusedBorderColor = RcxBorder,
+                        focusedLabelColor = RcxCyan,
+                        unfocusedLabelColor = RcxMuted,
+                        cursorColor = RcxCyan,
+                        focusedTextColor = RcxText,
+                        unfocusedTextColor = RcxText
+                    )
+                )
+                Text(
+                    "${valid.size} valid · $invalid invalid line(s)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (invalid > 0) RcxAmber else RcxEmerald
+                )
+                if (progress != null) {
+                    Text(progress!!, style = MaterialTheme.typography.bodySmall, color = RcxText)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !adding && valid.isNotEmpty(),
+                onClick = {
+                    adding = true
+                    scope.launch {
+                        var okCount = 0
+                        var failCount = 0
+                        valid.forEachIndexed { idx, (uid, pwd) ->
+                            progress = "Adding ${idx + 1}/${valid.size} · UID $uid…"
+                            val res = withContext(Dispatchers.IO) { PythonBridge.addAccount(uid, pwd) }
+                            if (res.optBoolean("ok", false)) okCount++ else failCount++
+                        }
+                        adding = false
+                        notify("Bulk add finished: $okCount added, $failCount failed")
+                        onDismiss()
+                    }
+                }
+            ) { Text("ADD ${valid.size} BOT(S)", color = RcxCyan) }
+        },
+        dismissButton = {
+            TextButton(enabled = !adding, onClick = onDismiss) { Text("CANCEL", color = RcxMuted) }
+        }
+    )
 }

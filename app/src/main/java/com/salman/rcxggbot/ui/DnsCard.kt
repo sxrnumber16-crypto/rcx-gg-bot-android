@@ -25,7 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -296,7 +296,7 @@ fun DnsReminderRow(
                 Spacer(Modifier.width(4.dp))
             }
             Icon(
-                Icons.Filled.KeyboardArrowRight, contentDescription = "Open DNS setup",
+                Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Open DNS setup",
                 tint = RcxMuted, modifier = Modifier.size(20.dp)
             )
         }

@@ -340,3 +340,59 @@ fun GhostButton(
         }
     }
 }
+
+/** Label + neon switch row used by every Settings toggle (v2). */
+@Composable
+fun NeonSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    accent: Color = RcxCyan
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = RcxText)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.width(10.dp))
+        androidx.compose.material3.Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedThumbColor = Color(0xFF04121A),
+                checkedTrackColor = accent,
+                checkedBorderColor = accent,
+                uncheckedThumbColor = RcxMuted,
+                uncheckedTrackColor = RcxSurfaceHi,
+                uncheckedBorderColor = RcxBorder
+            )
+        )
+    }
+}
+
+/** Real clipboard copy with visible confirmation. Never throws. Shared by
+ *  the generator / bulk-add / DNS surfaces. */
+fun copyTextToClipboard(
+    context: android.content.Context,
+    label: String,
+    text: String,
+    notify: (String) -> Unit,
+    confirmMessage: String
+) {
+    try {
+        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+            as? android.content.ClipboardManager
+        if (clipboard == null) {
+            notify("Clipboard is not available on this phone")
+            return
+        }
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+        notify(confirmMessage)
+    } catch (t: Throwable) {
+        notify("Copy failed: ${t.message ?: "unknown error"}")
+    }
+}
