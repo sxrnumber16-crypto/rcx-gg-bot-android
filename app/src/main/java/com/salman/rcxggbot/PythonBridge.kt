@@ -55,10 +55,13 @@ object PythonBridge {
         }
     }
 
-    fun startEngine(context: Context, mode: String, region: String, clanId: String): JSONObject {
+    fun startEngine(
+        context: Context, mode: String, region: String, clanId: String,
+        botName: String = ""
+    ): JSONObject {
         val ready = ensureStarted(context)
         if (!ready.optBoolean("ok", false)) return ready
-        return call("start_engine", mode, region, clanId, stateDir(context).absolutePath)
+        return call("start_engine", mode, region, clanId, stateDir(context).absolutePath, botName)
     }
 
     /** v2 health-check probe: Python up + engine modules imported. */
@@ -72,10 +75,12 @@ object PythonBridge {
     fun setAllPaused(paused: Boolean): JSONObject = call("set_all_paused", paused)
 
     /** v2 feature 23: start background account-only generation. */
-    fun generateAccountsOnly(context: Context, count: Int, region: String): JSONObject {
+    fun generateAccountsOnly(
+        context: Context, count: Int, region: String, botName: String = ""
+    ): JSONObject {
         val ready = ensureStarted(context)
         if (!ready.optBoolean("ok", false)) return ready
-        return call("generate_accounts_only", count, region, stateDir(context).absolutePath)
+        return call("generate_accounts_only", count, region, stateDir(context).absolutePath, botName)
     }
 
     /** v2 feature 23: generation progress + finished account list. */

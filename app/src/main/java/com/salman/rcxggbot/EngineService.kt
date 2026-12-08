@@ -138,14 +138,16 @@ class EngineService : Service() {
                 val mode = intent?.getStringExtra(EXTRA_MODE) ?: settings.lastMode.ifBlank { "load" }
                 val region = intent?.getStringExtra(EXTRA_REGION) ?: settings.lastRegion
                 val clanId = intent?.getStringExtra(EXTRA_CLAN_ID) ?: settings.lastGuildId
+                val botName = intent?.getStringExtra(EXTRA_BOT_NAME) ?: settings.botName
                 gloryTarget = intent?.getIntExtra(EXTRA_TARGET, -1)?.takeIf { it >= 0 }
                     ?: settings.lastGloryTarget
                 settings.saveLastStart(mode, region, clanId, gloryTarget)
+                settings.botName = botName
                 resetGuardState()
                 startForegroundCompat(buildNotification("Engine starting…", "RCX GG Bot is warming up"))
                 EngineState.serviceRunning = true
                 scope.launch {
-                    val res = PythonBridge.startEngine(this@EngineService, mode, region, clanId)
+                    val res = PythonBridge.startEngine(this@EngineService, mode, region, clanId, botName)
                     if (!res.optBoolean("ok", false)) {
                         val err = res.optString("error", "Engine failed to start")
                         getSystemService(NotificationManager::class.java)
@@ -437,7 +439,8 @@ class EngineService : Service() {
             this,
             settings.lastMode.ifBlank { "load" },
             settings.lastRegion,
-            settings.lastGuildId
+            settings.lastGuildId,
+            settings.botName
         )
         if (res.optBoolean("ok", false)) {
             resetGuardTimersOnly()
@@ -532,6 +535,7 @@ class EngineService : Service() {
         const val EXTRA_REGION = "region"
         const val EXTRA_CLAN_ID = "clan_id"
         const val EXTRA_TARGET = "glory_target"
+        const val EXTRA_BOT_NAME = "bot_name"
 
         fun createChannel(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -564,13 +568,17 @@ class EngineService : Service() {
             }
         }
 
-        fun start(context: Context, mode: String, region: String, clanId: String, target: Int = 0) {
+        fun start(
+            context: Context, mode: String, region: String, clanId: String,
+            target: Int = 0, botName: String = ""
+        ) {
             val intent = Intent(context, EngineService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_MODE, mode)
                 putExtra(EXTRA_REGION, region)
                 putExtra(EXTRA_CLAN_ID, clanId)
                 putExtra(EXTRA_TARGET, target)
+                putExtra(EXTRA_BOT_NAME, botName)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

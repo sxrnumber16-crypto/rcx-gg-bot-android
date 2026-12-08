@@ -10,7 +10,8 @@ data class BotProfile(
     val mode: String,      // "4" | "8" | "load"
     val region: String,    // "BD" | "IND"
     val guildId: String,
-    val gloryTarget: Int   // 0 = no target
+    val gloryTarget: Int,  // 0 = no target
+    val botName: String = ""  // nickname prefix; "" = engine default
 )
 
 /** Tiny SharedPreferences store for the Settings screen + v2 automation. */
@@ -24,6 +25,13 @@ class SettingsStore(context: Context) {
     var defaultGuildId: String
         get() = prefs.getString("default_guild_id", "") ?: ""
         set(v) = prefs.edit().putString("default_guild_id", v).apply()
+
+    /** Last-used bot name (nickname prefix) from Home / the generator.
+     *  "" = leave empty and the engine uses its default "RCX_…" names.
+     *  Also read by EngineService for auto-resume restarts. */
+    var botName: String
+        get() = prefs.getString("bot_name", "") ?: ""
+        set(v) = prefs.edit().putString("bot_name", v).apply()
 
     var batteryPromptShown: Boolean
         get() = prefs.getBoolean("battery_prompt_shown", false)
@@ -144,7 +152,10 @@ class SettingsStore(context: Context) {
                     mode = o.optString("mode", "4"),
                     region = o.optString("region", "BD"),
                     guildId = o.optString("guild", ""),
-                    gloryTarget = o.optInt("target", 0)
+                    gloryTarget = o.optInt("target", 0),
+                    // Profiles saved before the bot-name feature have no
+                    // "botname" key — optString defaults them to "".
+                    botName = o.optString("botname", "")
                 )
             }
         } catch (t: Throwable) {
@@ -162,6 +173,7 @@ class SettingsStore(context: Context) {
                     .put("region", p.region)
                     .put("guild", p.guildId)
                     .put("target", p.gloryTarget)
+                    .put("botname", p.botName)
             )
         }
         prefs.edit().putString("profiles_json", arr.toString()).apply()
