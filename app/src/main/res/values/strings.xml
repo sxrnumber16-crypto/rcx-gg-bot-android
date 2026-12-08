@@ -3,4 +3,9 @@
     <string name="app_name">RCX GG Bot</string>
     <string name="engine_channel_name">RCX Engine</string>
     <string name="engine_channel_desc">Live bot engine status</string>
+    <string name="events_channel_name">RCX Events</string>
+    <string name="events_channel_desc">Glory target, battery guard, breaks and auto-resume</string>
+    <string name="alerts_channel_name">RCX Alerts</string>
+    <string name="alerts_channel_desc">Urgent bot problems: bans, squad rotations, all bots offline</string>
+    <string name="widget_desc">RCX GG Bot — glory, bots online and engine state at a glance</string>
 </resources>
