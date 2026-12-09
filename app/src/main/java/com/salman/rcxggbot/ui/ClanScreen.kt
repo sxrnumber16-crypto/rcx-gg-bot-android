@@ -99,6 +99,12 @@ fun ClanScreen(notify: (String) -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(RcxSpacing.page),
         verticalArrangement = Arrangement.spacedBy(RcxSpacing.cardGap)
     ) {
+        // ---- v3: your guilds (same live name/level as the Home wizard) ----
+        if (stats.guilds.isNotEmpty()) {
+            SectionTitle("Your guilds", RcxMagenta)
+            stats.guilds.forEach { g -> GuildSummaryRow(g) }
+        }
+
         // ---- Lookup controls ----
         NeonCard(accent = RcxCyan) {
             Column {
@@ -176,6 +182,18 @@ fun ClanScreen(notify: (String) -> Unit) {
                             )
                         }
                         StatusChip("LV ${c.optInt("level", 1)}")
+                    }
+                    // Honesty: the engine substitutes "Guild <id>" / level 1
+                    // when the live fetch fails — never present that as real.
+                    if (c.optString("clan_name") == "Guild ${c.optString("clan_id")}" &&
+                        c.optInt("member_count", 0) == 0
+                    ) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Live info could not be loaded (engine off, or no bot has logged in yet) — " +
+                                "the name/level above are placeholders, not the guild's real values.",
+                            style = MaterialTheme.typography.bodySmall, color = RcxAmber
+                        )
                     }
                     if (c.optString("slogan").isNotBlank()) {
                         Spacer(Modifier.height(8.dp))

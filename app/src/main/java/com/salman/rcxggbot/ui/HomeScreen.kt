@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
@@ -40,9 +41,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,7 +60,12 @@ import androidx.compose.ui.unit.dp
 import com.salman.rcxggbot.BotProfile
 import com.salman.rcxggbot.EngineService
 import com.salman.rcxggbot.EngineState
+import com.salman.rcxggbot.PythonBridge
 import com.salman.rcxggbot.SettingsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun ModeCard(
@@ -134,6 +142,18 @@ fun HomeScreen(
     val settings = remember { SettingsStore(context) }
     val stats = EngineState.stats
     val running = stats.running || EngineState.serviceRunning
+    val scope = rememberCoroutineScope()
+
+    // ---- v3 wizard state ----
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    var newGuildId by rememberSaveable { mutableStateOf("") }
+    var newGuildError by remember { mutableStateOf<String?>(null) }
+    var poolBusy by remember { mutableStateOf(false) }
+    var genActive by remember { mutableStateOf(false) }
+    var genDone by remember { mutableStateOf(0) }
+    var genTotal by remember { mutableStateOf(0) }
+    var genStage by remember { mutableStateOf("") }
+    var customCount by rememberSaveable { mutableStateOf("") }
 
     var mode by rememberSaveable { mutableStateOf("4") }
     var region by rememberSaveable { mutableStateOf(settings.defaultRegion) }
@@ -161,6 +181,122 @@ fun HomeScreen(
 
     // Feature 34 first-run guide hint.
     var showGuideHint by remember { mutableStateOf(!settings.guideHintShown) }
+
+    // ---- v3 wizard helpers ----
+    // Step 1: create pool bots (accounts only — nothing launches yet).
+    fun createBots(count: Int) {
+        if (count < 1 || count > 16) {
+            notify("Choose between 1 and 16 bots")
+            return
+        }
+        val cleanName = botName.trim().trim('_')
+        if (cleanName.isNotEmpty() &&
+            (cleanName.length > 10 || !cleanName.all { it.isLetterOrDigit() || it == '_' })
+        ) {
+            notify("Bot name: max 10 characters — letters, numbers and _ only")
+            return
+        }
+        settings.botName = botName
+        genDone = 0; genTotal = count; genStage = "Starting…"
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                PythonBridge.generateAccountsOnly(context, count, region, botName.trim())
+            }
+            if (res.optBoolean("ok", false)) {
+                genActive = true
+                notify("Creating $count bot(s)…")
+            } else {
+                notify(res.optString("error", "Could not start creating bots"))
+            }
+        }
+    }
+
+    // Step 1 progress polling (same pattern as the Bots-tab generator).
+    LaunchedEffect(genActive) {
+        if (!genActive) return@LaunchedEffect
+        while (true) {
+            val st = withContext(Dispatchers.IO) { PythonBridge.getGenerateStatus() }
+            genDone = st.optInt("done", 0)
+            genTotal = st.optInt("total", genTotal)
+            genStage = st.optString("stage_text", "")
+            if (!st.optBoolean("active", false)) {
+                genActive = false
+                val err = st.optString("error", "")
+                notify(
+                    if (err.isNotBlank()) err
+                    else "Bots ready — ${st.optInt("done", 0)} created and saved"
+                )
+                break
+            }
+            delay(1500)
+        }
+    }
+
+    // Step 2: add a guild — assign bots, send join requests. The pool
+    // engine auto-starts if needed; the foreground service is started in
+    // pool mode so farming survives the app being backgrounded.
+    fun addGuild() {
+        val gid = newGuildId.trim()
+        if (gid.isEmpty() || !gid.all { it.isDigit() }) {
+            newGuildError = "Guild ID must be numbers only"
+            return
+        }
+        if (stats.guilds.any { it.guildId == gid && it.isActive }) {
+            newGuildError = "This guild is already in your list"
+            return
+        }
+        newGuildError = null
+        poolBusy = true
+        scope.launch {
+            if (!running) {
+                EngineService.start(context, "pool", region, "", 0, botName.trim())
+            }
+            val res = withContext(Dispatchers.IO) {
+                PythonBridge.poolStartGuild(context, gid, region, botName.trim())
+            }
+            poolBusy = false
+            if (res.optBoolean("ok", false)) {
+                newGuildId = ""
+                notify("Guild $gid added — join requests sent. Farming starts when the guild accepts.")
+            } else {
+                notify(res.optString("error", "Could not add the guild"))
+            }
+        }
+    }
+
+    fun stopGuild(gid: String) {
+        poolBusy = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { PythonBridge.poolStopGuild(context, gid) }
+            poolBusy = false
+            notify(
+                if (res.optBoolean("ok", false)) "Guild $gid stopped — its bots are free again"
+                else res.optString("error", "Could not stop the guild")
+            )
+        }
+    }
+
+    fun removeGuild(gid: String) {
+        poolBusy = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) { PythonBridge.poolRemoveGuild(context, gid) }
+            poolBusy = false
+            notify(
+                if (res.optBoolean("ok", false)) "Guild $gid removed"
+                else res.optString("error", "Could not remove the guild")
+            )
+        }
+    }
+
+    fun stopAllGuilds() {
+        poolBusy = true
+        scope.launch {
+            withContext(Dispatchers.IO) { PythonBridge.poolStopAll(context) }
+            EngineService.stop(context)
+            poolBusy = false
+            notify("All guilds stopped — bots left their guilds and are free")
+        }
+    }
 
     Column(
         Modifier
@@ -225,6 +361,179 @@ fun HomeScreen(
             }
         }
 
+        // ================= v3 WIZARD (the simple path) =================
+        SectionTitle("Farm a guild — step by step", RcxEmerald)
+
+        // ---- Step 1: your bots (the pool) ----
+        NeonCard(accent = RcxCyan) {
+            Column {
+                Text("STEP 1 · YOUR BOTS", style = MaterialTheme.typography.labelSmall, color = RcxCyan)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "You have ${stats.poolTotal} bot(s): ${stats.poolFree} free · " +
+                        "${stats.poolFarming} farming" +
+                        if (stats.poolBanned > 0) " · ${stats.poolBanned} banned" else "",
+                    style = MaterialTheme.typography.bodyMedium, color = RcxText
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (stats.poolTotal == 0)
+                        "No bots yet. Create your first squad below — healthy bots are reused " +
+                            "for every guild, and new ones are only made when the pool runs out."
+                    else
+                        "Healthy bots are reused automatically. Create more only when you " +
+                            "want more guilds farming at the same time (4 bots per guild).",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(12.dp))
+                Text("Region for new bots", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(6.dp))
+                NeonSegmented(listOf("BD", "IND"), region, { region = it }, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                NeonField(
+                    value = botName,
+                    onValueChange = { v -> botName = v.take(16); botNameError = null },
+                    label = "Bot name (optional)",
+                    isError = botNameError != null,
+                    supportingText = botNameError
+                        ?: "New bots will be named ${botName.trim().trim('_').ifEmpty { "RCX" }}_123456 — leave empty for the default: RCX_123456",
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostButton(
+                        text = "CREATE 4 BOTS",
+                        accent = RcxCyan,
+                        enabled = !genActive && !stats.creating,
+                        modifier = Modifier.weight(1f),
+                        onClick = { createBots(4) }
+                    )
+                    GhostButton(
+                        text = "CREATE 8 BOTS",
+                        accent = RcxMagenta,
+                        enabled = !genActive && !stats.creating,
+                        modifier = Modifier.weight(1f),
+                        onClick = { createBots(8) }
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NeonField(
+                        value = customCount,
+                        onValueChange = { v -> customCount = v.filter { it.isDigit() }.take(2) },
+                        label = "Custom count (1–16)",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    GhostButton(
+                        text = "CREATE",
+                        accent = RcxEmerald,
+                        enabled = !genActive && !stats.creating && customCount.isNotEmpty(),
+                        modifier = Modifier.weight(1f),
+                        onClick = { createBots(customCount.toIntOrNull() ?: 0) }
+                    )
+                }
+                if (genActive) {
+                    Spacer(Modifier.height(10.dp))
+                    val frac = if (genTotal > 0)
+                        (genDone.toFloat() / genTotal).coerceIn(0f, 1f) else 0f
+                    val animated by animateFloatAsState(frac, tween(500), label = "step1Progress")
+                    LinearProgressIndicator(
+                        progress = { animated },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RcxRadius.extraSmall),
+                        color = RcxCyan,
+                        trackColor = RcxSurfaceHi
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "$genDone/$genTotal · $genStage",
+                        style = MaterialTheme.typography.bodySmall, color = RcxText
+                    )
+                }
+            }
+        }
+
+        // ---- Step 2: your guilds ----
+        NeonCard(accent = RcxMagenta) {
+            Column {
+                Text("STEP 2 · YOUR GUILDS", style = MaterialTheme.typography.labelSmall, color = RcxMagenta)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Type a Guild ID and send the join request — 4 free bots join that guild. " +
+                        "Tap + ADD GUILD again for another guild; your bots split between them.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(Modifier.height(12.dp))
+                NeonField(
+                    value = newGuildId,
+                    onValueChange = { v ->
+                        newGuildId = v.filter { it.isDigit() }.take(12)
+                        newGuildError = null
+                    },
+                    label = "Guild ID",
+                    isError = newGuildError != null,
+                    supportingText = newGuildError,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                NeonButton(
+                    text = if (poolBusy) "WORKING…" else "ADD GUILD & SEND REQUEST",
+                    icon = Icons.Filled.Add,
+                    enabled = !poolBusy && newGuildId.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { addGuild() }
+                )
+            }
+        }
+
+        stats.guilds.forEach { g ->
+            GuildCard(
+                g = g,
+                busy = poolBusy,
+                onStop = { stopGuild(g.guildId) },
+                onRemove = { removeGuild(g.guildId) }
+            )
+        }
+
+        // ---- Step 3: automatic (explanation only — no button) ----
+        NeonCard(accent = RcxEmerald) {
+            Column {
+                Text("STEP 3 · AUTOMATIC", style = MaterialTheme.typography.labelSmall, color = RcxEmerald)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "When a guild accepts your bots, they form their squad and start matchmaking " +
+                        "by themselves — there is nothing else to press. Stopping a guild frees " +
+                        "its 4 bots: they leave that guild and can join the next one you add, " +
+                        "so no new accounts are wasted.",
+                    style = MaterialTheme.typography.bodyMedium, color = RcxText
+                )
+            }
+        }
+
+        if (stats.guilds.any { it.isActive }) {
+            NeonButton(
+                text = if (poolBusy) "WORKING…" else "STOP ALL GUILDS",
+                icon = Icons.Filled.Stop,
+                danger = true,
+                enabled = !poolBusy,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { stopAllGuilds() }
+            )
+        }
+
+        // ---- Classic start + everything else (v1/v2) lives below ----
+        GhostButton(
+            text = if (showAdvanced) "HIDE CLASSIC START & ADVANCED" else "CLASSIC START & ADVANCED OPTIONS",
+            accent = RcxMuted,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { showAdvanced = !showAdvanced }
+        )
+
+        if (showAdvanced) {
         // ---- Saved profiles (feature 27) ----
         SectionTitle("Saved profiles", RcxCyan)
         if (profiles.isEmpty()) {
@@ -307,17 +616,9 @@ fun HomeScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
-                NeonField(
-                    value = botName,
-                    onValueChange = { v ->
-                        botName = v.take(16)
-                        botNameError = null
-                    },
-                    label = "Bot name (optional)",
-                    isError = botNameError != null,
-                    supportingText = botNameError
-                        ?: "New bots will be named ${botName.trim().trim('_').ifEmpty { "RCX" }}_123456 — leave empty for the default: RCX_123456",
-                    modifier = Modifier.fillMaxWidth()
+                Text(
+                    "Bot name is set once in Step 1 above and applies here too.",
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
         }
@@ -420,11 +721,15 @@ fun HomeScreen(
             goWizard = goWizard,
             modifier = Modifier.fillMaxWidth()
         )
+        } // end if (showAdvanced) — classic start & advanced options
 
         Spacer(Modifier.height(2.dp))
 
         // ---- Primary action: fixed, prominent, full-width ----
-        if (!running) {
+        // v3: the classic START lives inside the advanced section; the
+        // wizard above is the default path. STOP is always reachable
+        // while running and is pool-aware (guilds are left properly).
+        if (!running && showAdvanced) {
             NeonButton(
                 text = when (mode) {
                     "8" -> "START ENGINE · 8 BOTS"
@@ -456,15 +761,19 @@ fun HomeScreen(
                     goDashboard()
                 }
             )
-        } else {
+        } else if (running) {
             NeonButton(
                 text = "STOP ENGINE",
                 icon = Icons.Filled.Stop,
                 danger = true,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    EngineService.stop(context)
-                    notify("Stopping engine…")
+                    if (stats.guilds.any { it.isActive }) {
+                        stopAllGuilds()
+                    } else {
+                        EngineService.stop(context)
+                        notify("Stopping engine…")
+                    }
                 }
             )
         }
