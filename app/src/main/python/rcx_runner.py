@@ -44,6 +44,7 @@ _STATE = {
     "clan_id": None,
     "bot_name": "",
     "last_error": "",
+    "explicit_stop": False,   # v3: set by stop_engine(); read by the pool shutdown hook
 }
 _LOCAL_LOGS = []           # runner-level log lines (validation, start/stop)
 
@@ -169,8 +170,10 @@ def configure(state_dir):
 # --------------------------------------------------------------------------
 
 def _parse_mode(count_or_mode):
-    """Returns (kind, count) where kind is 'create' or 'load'."""
+    """Returns (kind, count) where kind is 'create', 'load' or 'pool'."""
     s = str(count_or_mode).strip().lower()
+    if s in ("pool", "guilds", "wizard"):
+        return "pool", 0
     if s in ("load", "existing", "saved", "skip", "3"):
         return "load", 0
     if s in ("8", "create8", "create_8", "2squads", "2"):
@@ -397,7 +400,17 @@ async def _engine_main(kind, count, region, clan_id):
     _STATE["main_task"] = asyncio.current_task()
     supervisor = asyncio.create_task(M._squad_supervisor_loop())
     try:
-        if kind == "load":
+        if kind == "pool":
+            # v3 wizard mode: no legacy launch — the pool orchestrator
+            # (rcx_pool) restores any mid-flight guilds and its monitor
+            # drives acceptance polling / reconciliation from here.
+            try:
+                import rcx_pool
+                await rcx_pool.recover_on_engine_start()
+            except Exception:
+                _STATE["last_error"] = traceback.format_exc()
+                _rlog("Pool recovery failed", "error")
+        elif kind == "load":
             started = await M._load_and_start_existing_bots()
             M.bot_state.log(f"[RCX APP] Loaded {started} saved bot(s)", "info")
             if started == 0:
@@ -410,12 +423,19 @@ async def _engine_main(kind, count, region, clan_id):
         pass
     finally:
         supervisor.cancel()
+        _mon = None
+        try:
+            import rcx_pool
+            _mon = rcx_pool.stop_monitor()
+        except Exception:
+            pass
         for t in list(M.bot_state.account_workers.values()):
             try:
                 t.cancel()
             except Exception:
                 pass
         await asyncio.gather(supervisor, *list(M.bot_state.account_workers.values()),
+                             *([_mon] if _mon is not None else []),
                              return_exceptions=True)
 
 
@@ -429,6 +449,15 @@ def _engine_thread(kind, count, region, clan_id):
         _STATE["last_error"] = traceback.format_exc()
         _rlog("Engine thread crashed", "error")
     finally:
+        # v3: an explicit user stop retires pool guilds (bots freed,
+        # guilds marked stopped); a crash leaves pool_state untouched
+        # so recovery can relaunch farming guilds on the next start.
+        if _STATE.get("explicit_stop"):
+            try:
+                import rcx_pool
+                rcx_pool.mark_all_stopped_on_shutdown()
+            except Exception:
+                pass
         _STATE["running"] = False
         _STATE["loop"] = None
         _STATE["main_task"] = None
@@ -459,6 +488,7 @@ def start_engine(count_or_mode, region, clan_id, state_dir, bot_name=""):
         M, _BR = _prepare(state_dir)
         _apply_bot_name(M, name_prefix)
         _STATE["running"] = True
+        _STATE["explicit_stop"] = False
         _STATE["started_at"] = time.time()
         _STATE["mode"] = count_or_mode
         _STATE["region"] = region
@@ -484,6 +514,7 @@ def start_engine(count_or_mode, region, clan_id, state_dir, bot_name=""):
 def stop_engine():
     """Mirror of the terminal's Ctrl+C shutdown."""
     try:
+        _STATE["explicit_stop"] = True
         loop = _STATE.get("loop")
         task = _STATE.get("main_task")
         if loop is None or task is None or not _STATE["running"]:
@@ -530,6 +561,9 @@ def _stats_dict():
                         "started_at": 0.0, "stage_text": "Idle"},
         "create_progress": [], "team_size": 0,
         "max_concurrent_matches": 0, "clans": {},
+        "pool": {"total": 0, "free": 0, "assigned": 0,
+                 "farming": 0, "banned": 0, "gone": 0},
+        "guilds": [],
     }
     M = _STATE.get("main")
     if M is None:
@@ -609,6 +643,18 @@ def _stats_dict():
         "max_concurrent_matches": max_conc,
         "clans": clan_summaries,
     })
+    # v3: pool + guild cards for the wizard (Home) and Glory tab. Lazy
+    # import — rcx_pool imports this module, so a top-level import here
+    # would be circular. Any failure leaves the v2 payload untouched.
+    try:
+        import rcx_pool
+        snap = rcx_pool.pool_snapshot()
+        base["pool"] = snap["pool"]
+        base["guilds"] = snap["guilds"]
+    except Exception:
+        base["pool"] = {"total": 0, "free": 0, "assigned": 0,
+                        "farming": 0, "banned": 0, "gone": 0}
+        base["guilds"] = []
     return base
 
 
