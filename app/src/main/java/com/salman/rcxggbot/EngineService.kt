@@ -148,7 +148,12 @@ class EngineService : Service() {
                 EngineState.serviceRunning = true
                 scope.launch {
                     val res = PythonBridge.startEngine(this@EngineService, mode, region, clanId, botName)
-                    if (!res.optBoolean("ok", false)) {
+                    // v3: in pool mode the wizard's bridge calls may have
+                    // already started the pool engine thread — that is the
+                    // same engine this service wants, not an error.
+                    val alreadyRunning = mode == "pool" &&
+                        res.optString("error", "").contains("already running", ignoreCase = true)
+                    if (!res.optBoolean("ok", false) && !alreadyRunning) {
                         val err = res.optString("error", "Engine failed to start")
                         getSystemService(NotificationManager::class.java)
                             ?.notify(NOTIF_ID, buildNotification("Engine error", err))

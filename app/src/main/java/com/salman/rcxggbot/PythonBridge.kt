@@ -55,6 +55,66 @@ object PythonBridge {
         }
     }
 
+    // ------------------------------------------------------------------
+    // v3: pool / multi-guild wizard (rcx_pool.py)
+    // ------------------------------------------------------------------
+
+    private fun poolModule() = Python.getInstance().getModule("rcx_pool")
+
+    private fun poolCall(fn: String, vararg args: Any?): JSONObject {
+        return try {
+            val raw = poolModule().callAttr(fn, *args)?.toString() ?: "{}"
+            JSONObject(raw)
+        } catch (t: Throwable) {
+            JSONObject().put("ok", false).put("error", t.message ?: t.toString())
+        }
+    }
+
+    /** Pool counts + guild cards (same data the stats payload carries). */
+    fun poolGetState(context: Context): JSONObject {
+        val ready = ensureStarted(context)
+        if (!ready.optBoolean("ok", false)) return ready
+        return poolCall("pool_get_state_json", stateDir(context).absolutePath)
+    }
+
+    /**
+     * Wizard Step 2: assign 4 healthy pool bots to a guild (creating only
+     * the shortfall), send join requests. Farming starts automatically
+     * once the guild accepts. BLOCKS while assignment/creation runs —
+     * call from a background dispatcher; progress is visible via stats.
+     */
+    fun poolStartGuild(
+        context: Context, guildId: String, region: String, botName: String = ""
+    ): JSONObject {
+        val ready = ensureStarted(context)
+        if (!ready.optBoolean("ok", false)) return ready
+        return poolCall(
+            "pool_start_guild", guildId, region,
+            stateDir(context).absolutePath, botName
+        )
+    }
+
+    /** Stop ONE guild: workers cancelled, guild left, bots freed. */
+    fun poolStopGuild(context: Context, guildId: String): JSONObject {
+        val ready = ensureStarted(context)
+        if (!ready.optBoolean("ok", false)) return ready
+        return poolCall("pool_stop_guild", guildId, stateDir(context).absolutePath)
+    }
+
+    /** Stop every active guild properly (leave + free) before shutdown. */
+    fun poolStopAll(context: Context): JSONObject {
+        val ready = ensureStarted(context)
+        if (!ready.optBoolean("ok", false)) return ready
+        return poolCall("pool_stop_all", stateDir(context).absolutePath)
+    }
+
+    /** Remove a stopped guild's card from the wizard list. */
+    fun poolRemoveGuild(context: Context, guildId: String): JSONObject {
+        val ready = ensureStarted(context)
+        if (!ready.optBoolean("ok", false)) return ready
+        return poolCall("pool_remove_guild", guildId, stateDir(context).absolutePath)
+    }
+
     fun startEngine(
         context: Context, mode: String, region: String, clanId: String,
         botName: String = ""
