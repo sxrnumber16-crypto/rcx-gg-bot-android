@@ -24,10 +24,25 @@ Model
   the engine's placeholder "Guild <id>" / level 1 is never presented
   as live data).
 * **Acceptance gating** — workers for a guild are launched ONLY after
-  the guild's server-side member roster (fetch_clan_info_live's
-  member_glory, from /GetClanMembers) contains all assigned bots' game
-  account ids. Before that the guild sits in waiting_acceptance and a
-  monitor task on the engine loop keeps polling.
+  server-side membership is confirmed for all assigned bots. v3.0 used
+  exactly one signal — the guild roster (fetch_clan_info_live's
+  member_glory, from /GetClanMembers) — and that path fails silently
+  end-to-end (borrowed token, swallowed HTTP errors, placeholder
+  fallback), which deadlocked OPEN guilds forever: the bots had joined
+  instantly (no approval needed) yet the app waited for an "acceptance"
+  that never appeared in the roster data it managed to fetch. v3.1
+  confirms membership from TWO independent server signals (either is
+  enough): the roster, OR the bot's OWN join state — re-sending
+  /RequestJoinClan with the bot's own token makes the server answer
+  ALREADY_IN for an account that is already in a clan, the exact
+  signal br_engine's own worker treats as membership
+  (br_engine.py:4408-4412). A 200 from that call means "request
+  (re)sent", NOT membership, so approval-gated guilds keep waiting for
+  real membership exactly as before. The guild's approvalMethod
+  (infoClan_pb2 GuildInfo field 9 — parsed by the engine's fetch but
+  dropped from its result dict) is read runner-side so the waiting
+  state can be worded honestly, and every poll records WHY the guild
+  is still waiting (which signal is missing) in the pool log.
 * **Global-join neutralisation** — br_engine.account_loop_guest is
   wrapped (module attribute, seen by the supervisor and rotation too)
   so every launch/relaunch runs with clan_override=None: the process-
@@ -80,6 +95,8 @@ _CREDS = {}               # uid -> {password, jwt_token, account_id, name, regio
 _MONITOR = {"task": None, "loop": None}
 _WRAPPER = {"installed": False, "orig": None}
 _BAN_SEEN = set()         # (t, message) keys of BotState log lines already scanned
+_ROSTER = {}              # cid -> set(game account ids) from the last roster fetch
+_LAST_WHY = {}            # cid -> last wait diagnosis written to the pool log
 
 
 def _ok(**kw):
@@ -160,6 +177,8 @@ def _drop_cache_for_tests():
         _POOL_DIR["dir"] = None
         _CREDS.clear()
         _BAN_SEEN.clear()
+        _ROSTER.clear()
+        _LAST_WHY.clear()
 
 
 # --------------------------------------------------------------------------
@@ -239,6 +258,7 @@ def _mark_banned(M, uid, why=""):
             rec["guild_id"] = None
             rec["group_id"] = None
             rec["member"] = False
+            rec["member_via"] = ""
             rec["last_seen"] = time.time()
             _save_pool()
             _plog(f"Bot {uid} marked BANNED ({why or 'verdict recorded'}) — "
@@ -445,6 +465,9 @@ def _guild_rec(cid, region="BD"):
                 "request_sent_at": 0.0,
                 "accepted_at": 0.0,
                 "last_poll": 0.0,
+                "last_fetch": 0.0,
+                "approval_method": None,
+                "wait_detail": "",
                 "error": "",
                 "info": {"name": "", "level": 0, "live": False,
                          "member_count": 0, "capacity": 0,
@@ -454,6 +477,35 @@ def _guild_rec(cid, region="BD"):
             _POOL["guilds"][cid] = grec
             _save_pool()
         return grec
+
+
+def _status_text(grec):
+    """Plain-words per-guild status for the UI. The two waiting states
+    are worded differently on purpose (v3.1): a guild whose
+    approvalMethod says a leader must approve is 'waiting for leader
+    approval'; an open guild's bots are already members, so it reads as
+    joined/confirming — never as an approval wait that will never end."""
+    st = grec.get("status", "stopped")
+    am = grec.get("approval_method")
+    if st == "creating":
+        return "Creating bots…"
+    if st == "request_sent":
+        return "Join request sent — checking membership…"
+    if st == "waiting_acceptance":
+        if am is not None and int(am) != 0:
+            return "Request sent — waiting for leader approval"
+        if am is not None and int(am) == 0:
+            return "Joined — confirming membership on the server…"
+        return "Request sent — waiting for acceptance"
+    if st == "accepted_farming":
+        return "Joined — farming"
+    if st == "banned":
+        return "All bots in this guild were banned"
+    if st == "no_accounts":
+        return "Not enough healthy bots"
+    if st == "stopping":
+        return "Stopping…"
+    return "Stopped"
 
 
 def _snapshot_guild(grec, display_stopped=False):
@@ -467,6 +519,9 @@ def _snapshot_guild(grec, display_stopped=False):
         "guild_id": grec["guild_id"],
         "region": grec.get("region", "BD"),
         "status": status,
+        "status_text": _status_text(grec),
+        "approval_method": grec.get("approval_method"),
+        "wait_detail": grec.get("wait_detail", ""),
         "bots": len(grec.get("uids") or []),
         "uids": list(grec.get("uids") or []),
         "confirmed": int(grec.get("confirmed", 0) or 0),
@@ -521,8 +576,23 @@ def pool_snapshot():
 
 
 # --------------------------------------------------------------------------
-# Guild info + membership (the /GetClanMembers roster is the only
-# server-side membership truth — investigation §5)
+# Guild info + membership (v3.1: two independent server signals)
+#
+# Signal 1 — roster: the bot's game account_id appears in
+# /GetClanMembers (fetch_clan_info_live's member_glory). Authoritative
+# when the fetch works, but the fetch fails SILENTLY end-to-end in the
+# engine (borrowed token, swallowed exceptions, placeholder fallback —
+# main.py:3336, 3431-3448, 3497), so on its own it deadlocked open
+# guilds in v3.0.
+# Signal 2 — the bot's OWN join state: re-sending /RequestJoinClan
+# with the bot's own token (br_engine.join_clan) makes the server
+# answer ALREADY_IN for an account that is already in a clan — the
+# exact signal br_engine's own worker treats as membership
+# (br_engine.py:4408-4412). A pool bot was guildless when assigned and
+# only ever asked to join THIS guild, so ALREADY_IN here means
+# "member of this guild". A 200 answer means "request (re)sent" —
+# NOT membership — so approval-gated guilds are never fast-pathed:
+# they keep waiting for a real membership signal, as in v3.0.
 # --------------------------------------------------------------------------
 
 def _info_is_live(info, cid):
@@ -539,19 +609,92 @@ def _info_is_live(info, cid):
     return bool(name) and name != f"Guild {cid}" and int(info.get("member_count") or 0) > 0
 
 
-async def _poll_guild(M, BR, grec, force):
-    """Fetch live guild info + roster once; update the guild record's
-    display info and each assigned bot's membership flag. Returns the
-    number of assigned bots confirmed as guild members."""
+async def _approval_method(M, cid, region):
+    """Best-effort read of the guild's approvalMethod (infoClan_pb2
+    GuildInfo field 9) via the same /GetClanMainPageInfo request
+    fetch_clan_info_live makes — the engine parses that response but
+    drops this field from its result dict (main.py:3399-3418), so the
+    runner re-reads it with main's own helpers. Returns the raw int,
+    or None when unreadable. Meaning: 0 (the proto3 default) = open
+    join, no leader approval; any non-zero value = approval required.
+    Used for status wording and poll behaviour only — acceptance
+    itself is decided by the membership signals, never by this."""
+    try:
+        pb2 = getattr(M, "infoClan_pb2", None)
+        pick = getattr(M, "_pick_clan_auth", None)
+        httpx = getattr(M, "httpx", None)
+        if pb2 is None or pick is None or httpx is None:
+            return None
+        from Crypto.Cipher import AES
+        from Crypto.Util.Padding import pad
+        tok, base_url = pick(region)
+        if not tok:
+            return None
+        req_msg = pb2.GuildReq()
+        req_msg.guildId = int(cid)
+        req_msg.garena = 1
+        payload = AES.new(M.AES_KEY, AES.MODE_CBC, M.AES_IV).encrypt(
+            pad(req_msg.SerializeToString(), AES.block_size))
+        now = time.time()
+        hdrs = {
+            "User-Agent": "UnityPlayer/2018.4.12f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)",
+            "Accept": "*/*",
+            "Accept-Encoding": "deflate, gzip",
+            "Authorization": f"Bearer {tok}",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "X-GA": "v1 1",
+            "X-GA-SV": str(int(now)),
+            "ReleaseVersion": "OB55",
+            "X-Unity-Version": "2018.4.12f1",
+            "Host": base_url.replace("https://", "").replace("http://", "").split("/")[0],
+        }
+        async with httpx.AsyncClient(timeout=8.0, verify=False) as hc:
+            r = await hc.post(f"{base_url}/GetClanMainPageInfo",
+                              headers=hdrs, content=payload)
+        if r.status_code == 200 and r.content and len(r.content) >= 10:
+            resp_pb = pb2.GuildInfoResponse()
+            resp_pb.ParseFromString(r.content)
+            gi = resp_pb.guildInfo
+            if gi and (gi.clanName or gi.clanId):
+                return int(gi.approvalMethod or 0)
+    except Exception:
+        pass
+    return None
+
+
+async def _own_state_member(M, BR, rec, cid):
+    """Ask the server about THIS bot's own join state: re-send
+    /RequestJoinClan with the bot's own token (br_engine.join_clan).
+    Returns (is_member, detail). ALREADY_IN in the server's answer =
+    the account is already in a clan (br_engine.py:4408-4412 treats it
+    exactly so); a successful (200) call only means the request was
+    (re)sent — membership is NOT inferred from it."""
+    tok = await _token_for(M, BR, rec)
+    if not tok:
+        return False, "no token available for the join-state check"
+    try:
+        ok, err = await BR.join_clan(tok, cid)
+    except Exception as e:
+        return False, f"join-state check error: {e}"
+    if ok:
+        return False, "server accepted the join request (not a member yet)"
+    if "ALREADY_IN" in str(err or "").upper():
+        return True, "server answered ALREADY_IN (already in the clan)"
+    return False, f"server answered: {str(err or '')[:60]}"
+
+
+async def _refresh_guild_info(M, grec):
+    """One live fetch: update the guild record's display info and the
+    cached roster set. A failed fetch keeps the previous roster —
+    membership already confirmed is never revoked by a bad fetch."""
     cid = grec["guild_id"]
-    grec["last_poll"] = time.time()
     try:
         info = await M.fetch_clan_info_live(
-            cid, region=grec.get("region") or "BD", force=force)
+            cid, region=grec.get("region") or "BD", force=True)
     except Exception:
         info = None
     if not isinstance(info, dict):
-        return int(grec.get("confirmed", 0) or 0)
+        return
     live = _info_is_live(info, cid)
     with _PL:
         grec["info"] = {
@@ -564,18 +707,78 @@ async def _poll_guild(M, BR, grec, force):
             "weekly_glory": int(info.get("weekly_glory", 0) or 0),
             "fetched_at": time.time(),
         }
-        members = {str(k) for k in (info.get("member_glory") or {}).keys()}
-        confirmed = 0
-        for uid in grec.get("uids") or []:
-            rec = _POOL["accounts"].get(uid)
-            if rec is None:
-                continue
-            is_member = bool(rec.get("account_id")) and str(rec["account_id"]) in members
-            rec["member"] = is_member
+        _ROSTER[cid] = {str(k) for k in (info.get("member_glory") or {}).keys()}
+        _save_pool()
+
+
+async def _poll_guild(M, BR, grec, force):
+    """Check membership for a guild's assigned bots from BOTH server
+    signals and update their pool records. The roster fetch itself is
+    throttled (POLL_FETCH_EVERY, or immediate when force=True); the
+    own-state check runs on every call for still-unconfirmed bots of a
+    guild whose joins were sent, so an open guild confirms within one
+    monitor tick instead of waiting on the roster path. Returns the
+    number of assigned bots confirmed as guild members."""
+    cid = grec["guild_id"]
+    grec["last_poll"] = time.time()
+    due = force or (time.time() - float(grec.get("last_fetch", 0) or 0)
+                    >= POLL_FETCH_EVERY)
+    if due:
+        await _refresh_guild_info(M, grec)
+        grec["last_fetch"] = time.time()
+        if grec.get("approval_method") is None:
+            am = await _approval_method(M, cid, grec.get("region") or "BD")
+            if am is not None:
+                with _PL:
+                    grec["approval_method"] = am
+                    _save_pool()
+    roster = _ROSTER.get(cid) or set()
+    probing = grec.get("status") in ("request_sent", "waiting_acceptance") \
+        and bool(grec.get("request_sent_at"))
+    confirmed = 0
+    details = []
+    for uid in list(grec.get("uids") or []):
+        rec = _POOL["accounts"].get(uid)
+        if rec is None:
+            continue
+        via = ""
+        if rec.get("account_id") and str(rec["account_id"]) in roster:
+            via = "roster"
+        elif probing and not rec.get("member"):
+            is_m, det = await _own_state_member(M, BR, rec, cid)
+            if is_m:
+                via = "already_in"
+                _plog(f"Bot {uid}: membership in guild {cid} confirmed by "
+                      f"its own join state ({det})")
+            else:
+                details.append(f"bot {uid}: {det}")
+        elif rec.get("member"):
+            # Already confirmed and not re-probing (e.g. farming):
+            # a transient roster miss never revokes membership.
+            via = rec.get("member_via") or "roster"
+        with _PL:
+            rec["member"] = bool(via)
+            rec["member_via"] = via
             rec["last_seen"] = time.time()
-            if is_member:
-                confirmed += 1
+        if via:
+            confirmed += 1
+    with _PL:
         grec["confirmed"] = confirmed
+        total = len(grec.get("uids") or [])
+        if confirmed < total:
+            live = bool((grec.get("info") or {}).get("live"))
+            why = (f"Guild {cid}: {confirmed}/{total} members confirmed — "
+                   f"roster {'live' if live else 'unavailable'} "
+                   f"({len(roster)} member(s) seen)"
+                   + (("; " + "; ".join(details)) if details
+                      else "; own-state: no signal yet"))
+            grec["wait_detail"] = why
+            if _LAST_WHY.get(cid) != why:
+                _LAST_WHY[cid] = why
+                _plog(why, "warning")
+        else:
+            grec["wait_detail"] = ""
+            _LAST_WHY.pop(cid, None)
         _save_pool()
     return confirmed
 
@@ -591,6 +794,22 @@ async def _launch_group(M, BR, grec):
     cid = grec["guild_id"]
     gid = _group_id(cid)
     region = grec.get("region") or "BD"
+    bs = M.bot_state
+    # Reconcile guard: launching is sequential (0.35 s stagger per bot),
+    # so mid-launch the engine only shows part of the squad — the
+    # rotation reconciler must not read that as a rotation and free
+    # the not-yet-launched bots (it did exactly that in v3.0; the
+    # roster signal used to heal the damage invisibly, the own-state
+    # signal does not re-probe once farming, so v3.1 guards it).
+    grec["launching"] = True
+    try:
+        await _launch_group_inner(M, BR, grec, gid, region)
+    finally:
+        grec["launching"] = False
+
+
+async def _launch_group_inner(M, BR, grec, gid, region):
+    cid = grec["guild_id"]
     bs = M.bot_state
     for uid in list(grec.get("uids") or []):
         rec = _POOL["accounts"].get(uid)
@@ -691,6 +910,7 @@ async def _stop_guild_coro(cid):
                 rec["guild_id"] = None
                 rec["group_id"] = None
                 rec["member"] = False
+                rec["member_via"] = ""
                 rec["last_seen"] = time.time()
         try:
             bs.update_status(str(rec.get("account_id") or uid), "OFFLINE", 0)
@@ -703,6 +923,7 @@ async def _stop_guild_coro(cid):
             grec["uids"] = []
             grec["confirmed"] = 0
             grec["status"] = "stopped"
+            grec["wait_detail"] = ""
             grec["error"] = ""
             _save_pool()
             return _snapshot_guild(grec)
@@ -879,6 +1100,8 @@ async def _reconcile_group(M, BR, grec):
     change) and reconcile pool_state with the new reality."""
     cid = grec["guild_id"]
     gid = _group_id(cid)
+    if grec.get("launching"):
+        return  # squad is mid-launch — a partial set is not a rotation
     current, rows = _group_current_uids(M, gid)
     assigned = set(grec.get("uids") or [])
     if current == assigned:
@@ -960,16 +1183,19 @@ async def _monitor_tick():
         st = grec.get("status")
         try:
             if st in ("request_sent", "waiting_acceptance"):
-                if now - float(grec.get("last_poll", 0) or 0) >= POLL_FETCH_EVERY:
-                    confirmed = await _poll_guild(M, BR, grec, force=True)
-                    if confirmed >= SQUAD_SIZE:
-                        await _launch_group(M, BR, grec)
-                        with _PL:
-                            grec["status"] = "accepted_farming"
-                            grec["accepted_at"] = time.time()
-                            _save_pool()
-                        _plog(f"Guild {grec['guild_id']}: join accepted — "
-                              f"farming started automatically")
+                # Every tick: _poll_guild throttles the roster fetch
+                # internally (POLL_FETCH_EVERY) but runs the own-state
+                # membership check each time, so an open guild whose
+                # bots already joined confirms within one tick (v3.1).
+                confirmed = await _poll_guild(M, BR, grec, force=False)
+                if confirmed >= SQUAD_SIZE:
+                    await _launch_group(M, BR, grec)
+                    with _PL:
+                        grec["status"] = "accepted_farming"
+                        grec["accepted_at"] = time.time()
+                        _save_pool()
+                    _plog(f"Guild {grec['guild_id']}: joined — starting "
+                          f"farming automatically")
             elif st == "accepted_farming":
                 await _reconcile_group(M, BR, grec)
                 if grec.get("status") == "accepted_farming" and \
